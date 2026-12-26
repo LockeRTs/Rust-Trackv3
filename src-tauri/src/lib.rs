@@ -32,15 +32,29 @@ let _ = dotenvy::from_path("../.env");
         return Err("Введите корректный SteamID64 (17 цифр)".into());
     }
 
+    // 1) Локальная разработка: ключ берётся из переменной окружения / .env.
+    // 2) Сборка на GitHub Actions: ключ передаётся из GitHub Secrets и
+    //    вшивается в бинарник на этапе компиляции (option_env!).
     let api_key = std::env::var("STEAM_API_KEY")
-        .map_err(|_| "Не найден STEAM_API_KEY в файле .env".to_string())?;
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .or_else(|| {
+            option_env!("STEAM_API_KEY")
+                .filter(|k| !k.trim().is_empty())
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| {
+            "Не найден STEAM_API_KEY: добавьте его в .env (локально) или в GitHub Secrets (для сборки)"
+                .to_string()
+        })?;
+    let api_key = api_key.trim();
 
     let client = reqwest::Client::new();
 
     let result = client
         .get("https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v0002/")
         .query(&[
-            ("key", api_key.as_str()),
+            ("key", api_key),
             ("steamids", steam_id.as_str()),
         ])
         .send()
