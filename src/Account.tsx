@@ -1,6 +1,6 @@
-
 import { useEffect, useState } from "react";
 import { supabase } from "./lib/supabase";
+import { Icon } from "./icons";
 
 type Profile = {
   id: string;
@@ -14,121 +14,81 @@ type Profile = {
 
 type AccountProps = {
   userId: string;
+  onOpenAdmin?: () => void;
 };
 
-export default function Account({ userId }: AccountProps) {
+export default function Account({ userId, onOpenAdmin }: AccountProps) {
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [users, setUsers] = useState<Profile[]>([]);
-  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
-  const [adminLoading, setAdminLoading] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const isAdmin = profile?.role === "admin";
 
-  async function loadUsers(query = "") {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, username, role, is_admin, is_premium, premium, premium_until")
-      .ilike("username", `%${query.trim()}%`)
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-    setUsers((data ?? []) as Profile[]);
-  }
-
- async function loadProfile() {
-  setLoading(true);
-  setError("");
-
-  try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, username, role, is_admin, is_premium, premium, premium_until")
-      .eq("id", userId)
-      .single();
-
-    if (error) throw error;
-
-    setProfile(data as Profile);
-
-    if (data.role === "admin") {
-      await loadUsers();
-    }
-  } catch (err) {
-    console.error("Ошибка загрузки профиля:", err);
-
-    const message =
-      err && typeof err === "object" && "message" in err
-        ? String(err.message)
-        : "Неизвестная ошибка загрузки профиля";
-
-    setError(message);
-  } finally {
-    setLoading(false);
-  }
-}
-  useEffect(() => {
-    loadProfile();
-  }, [userId]);
-
-  async function changePremium(user: Profile, enabled: boolean) {
-    const action = enabled ? "выдать" : "отозвать";
-
-    if (!window.confirm(`${action} Premium пользователю ${user.username}?`)) {
-      return;
-    }
-
-    setAdminLoading(true);
-    setMessage("");
+  async function loadProfile() {
+    setLoading(true);
     setError("");
 
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
-        .update({
-          is_premium: enabled,
-          premium: enabled,
-          premium_until: null,
-        })
-        .eq("id", user.id);
+        .select(
+          "id, username, role, is_admin, is_premium, premium, premium_until"
+        )
+        .eq("id", userId)
+        .single();
 
       if (error) throw error;
 
-      setMessage(
-        enabled
-          ? `Premium выдан пользователю ${user.username} бессрочно.`
-          : `Premium отозван у пользователя ${user.username}.`
-      );
-
-      await loadUsers(search);
-      await loadProfile();
+      setProfile(data as Profile);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не удалось изменить Premium");
+      console.error("Ошибка загрузки профиля:", err);
+
+      const message =
+        err && typeof err === "object" && "message" in err
+          ? String(err.message)
+          : "Неизвестная ошибка загрузки профиля";
+
+      setError(message);
     } finally {
-      setAdminLoading(false);
+      setLoading(false);
     }
   }
 
+  useEffect(() => {
+    loadProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
+
   if (loading) {
-    return <section className="page"><p>Загрузка профиля...</p></section>;
+    return (
+      <section className="page" aria-busy="true">
+        <div className="panel admin-state" role="status">
+          <span>Загрузка профиля...</span>
+        </div>
+      </section>
+    );
   }
 
   if (!profile) {
-    return <section className="page"><div className="auth-error">{error || "Профиль не найден."}</div></section>;
+    return (
+      <section className="page">
+        <div className="auth-error">{error || "Профиль не найден."}</div>
+      </section>
+    );
   }
 
-  const hasPremium = profile.is_premium || profile.premium;
+  const isAdmin = profile.role === "admin" || profile.is_admin === true;
+  const hasPremium = profile.is_premium || profile.premium || isAdmin;
 
   return (
-    <section className="page">
+    <section className="page" aria-labelledby="account-title">
       <div className="page-heading">
         <div>
           <div className="eyebrow">RUST TRACK ACCOUNT</div>
-          <h1>Личный кабинет</h1>
+          <h1 id="account-title">Личный кабинет</h1>
           <p>Информация о твоём аккаунте.</p>
         </div>
-        <div className="heading-icon">♙</div>
+        <div className="heading-icon" aria-hidden="true">
+          <Icon name="user" size={26} />
+        </div>
       </div>
 
       <div className="panel account-panel">
@@ -151,82 +111,25 @@ export default function Account({ userId }: AccountProps) {
           <div className="premium-description">
             {profile.premium_until
               ? `Premium до ${new Date(profile.premium_until).toLocaleDateString("ru-RU")}`
-              : "Premium активен без ограничения срока"}
+              : isAdmin
+                ? "Полный доступ администратора"
+                : "Premium активен без ограничения срока"}
+          </div>
+        )}
+
+        {isAdmin && onOpenAdmin && (
+          <div className="account-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={onOpenAdmin}
+            >
+              <Icon name="shield" size={16} />
+              Открыть админ-панель
+            </button>
           </div>
         )}
       </div>
-
-      {message && <div className="auth-message">{message}</div>}
-      {error && <div className="auth-error">{error}</div>}
-
-      {isAdmin && (
-        <div className="admin-section">
-          <div className="section-heading">
-            <div>
-              <h2>Управление Premium</h2>
-              <span>Административная панель</span>
-            </div>
-            <span className="live-label">ADMIN</span>
-          </div>
-
-          <div className="panel">
-            <label className="field-label">ПОИСК ПОЛЬЗОВАТЕЛЯ</label>
-
-            <div className="search-row">
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") loadUsers(search);
-                }}
-                placeholder="Введи никнейм..."
-              />
-              <button
-                className="primary-button"
-                onClick={() => loadUsers(search)}
-                disabled={adminLoading}
-              >
-                Найти
-              </button>
-            </div>
-
-            <div className="admin-user-list">
-              {users.map((user) => {
-                const active = user.is_premium || user.premium;
-
-                return (
-                  <div className="admin-user-card" key={user.id}>
-                    <div className="admin-user-info">
-                      <strong>{user.username}</strong>
-                      <span>
-                        {user.role === "admin" ? "Администратор" : "Пользователь"}
-                        {" · "}
-                        {active ? "PREMIUM" : "FREE"}
-                      </span>
-                    </div>
-
-                    <button
-                      className={active ? "premium-revoke" : "premium-grant"}
-                      disabled={adminLoading || user.role === "admin"}
-                      onClick={() => changePremium(user, !active)}
-                    >
-                      {user.role === "admin"
-                        ? "АДМИН"
-                        : active
-                          ? "Забрать"
-                          : "Выдать Premium"}
-                    </button>
-                  </div>
-                );
-              })}
-
-              {users.length === 0 && (
-                <p className="helper-text">Пользователи не найдены.</p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </section>
   );
 }
