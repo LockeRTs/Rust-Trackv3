@@ -1,4 +1,5 @@
 import Account from "./Account";
+import AdminPanel from "./Admin";
 import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
@@ -7,7 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Icon, type IconName } from "./icons";
 import "./App.css";
 
-type Tab = "players" | "raid" | "settings" | "account";
+type Tab = "players" | "raid" | "account" | "settings" | "admin";
 type Theme = "default" | "dark" | "light";
 
 type ThemeOption = {
@@ -424,8 +425,13 @@ function App() {
   const [authLoading, setAuthLoading] = useState(true);
 
   const [premiumAccess, setPremiumAccess] = useState(false);
-  const [accessLoading, setAccessLoading] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
+  // ID пользователя, для которого уже загружены права и Premium.
+  const [accessFor, setAccessFor] = useState<string | null>(null);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
+
+  const accessReady =
+    !!session?.user?.id && accessFor === session.user.id;
 
   // Закрытие модального окна Premium по Escape (доступность диалогов).
   useEffect(() => {
@@ -441,46 +447,47 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showPremiumModal]);
 
-  // Проверка Premium
+  // Проверка прав администратора и Premium
   useEffect(() => {
     let active = true;
 
     async function checkPremium() {
-      if (!session?.user?.id) {
+      const userId = session?.user?.id;
+
+      if (!userId) {
         setPremiumAccess(false);
-        setAccessLoading(false);
+        setIsAdmin(false);
+        setAccessFor(null);
         return;
       }
-
-      setAccessLoading(true);
 
       try {
         const { data, error } = await supabase
           .from("profiles")
           .select("role, is_admin, is_premium, premium")
-          .eq("id", session.user.id)
+          .eq("id", userId)
           .maybeSingle();
 
         if (error) throw error;
 
-        const isAdmin =
+        const admin =
           data?.role === "admin" || data?.is_admin === true;
 
         const hasPremium =
           data?.is_premium === true || data?.premium === true;
 
         if (active) {
-          setPremiumAccess(isAdmin || hasPremium);
+          setIsAdmin(admin);
+          setPremiumAccess(admin || hasPremium);
+          setAccessFor(userId);
         }
       } catch (error) {
         console.error("Ошибка проверки Premium:", error);
 
         if (active) {
+          setIsAdmin(false);
           setPremiumAccess(false);
-        }
-      } finally {
-        if (active) {
-          setAccessLoading(false);
+          setAccessFor(userId);
         }
       }
     }
@@ -550,6 +557,15 @@ function App() {
     themeOptions.find((option) => option.id === theme) ?? themeOptions[0];
 
   function openTab(nextTab: Tab) {
+    if (!accessReady) return;
+
+    if (nextTab === "admin") {
+      if (isAdmin) {
+        setTab("admin");
+      }
+      return;
+    }
+
     if ((nextTab === "players" || nextTab === "raid") && !premiumAccess) {
       setShowPremiumModal(true);
       return;
@@ -559,15 +575,18 @@ function App() {
   }
 
   useEffect(() => {
-    if (
-      !accessLoading &&
-      !premiumAccess &&
-      (tab === "players" || tab === "raid")
-    ) {
+    if (!accessReady) return;
+
+    if (!isAdmin && tab === "admin") {
+      setTab("account");
+      return;
+    }
+
+    if (!premiumAccess && (tab === "players" || tab === "raid")) {
       setTab("account");
       setShowPremiumModal(true);
     }
-  }, [accessLoading, premiumAccess, tab]);
+  }, [accessReady, isAdmin, premiumAccess, tab]);
 
   useEffect(() => {
     localStorage.setItem("rust-track-players", JSON.stringify(players));
@@ -743,7 +762,16 @@ function App() {
           </div>
         </header>
 
-        {tab === "players" && (
+        {!accessReady && (
+          <section className="page" aria-busy="true">
+            <div className="panel admin-state" role="status">
+              <Icon name="shield" size={28} />
+              <span>{t ? "Проверка доступа..." : "Checking access..."}</span>
+            </div>
+          </section>
+        )}
+
+        {accessReady && tab === "players" && (
           <section className="page" aria-labelledby="players-title">
             <div className="page-heading">
               <div>
@@ -932,10 +960,16 @@ function App() {
           </section>
         )}
 
-        {tab === "account" && session?.user && (
-          <Account userId={session.user.id} />
+        {accessReady && tab === "account" && session?.user && (
+          <Account
+            userId={session.user.id}
+            onOpenAdmin={() => setTab("admin")}
+          />
         )}
-        {tab === "raid" && <RaidCalculator language={language} />}
+        {accessReady && tab === "admin" && isAdmin && (
+          <AdminPanel userId={session.user.id} />
+        )}
+        {accessReady && tab === "raid" && <RaidCalculator language={language} />}
         {tab === "settings" && (
           <section className="page" aria-labelledby="settings-title">
             <div className="page-heading">
@@ -1142,6 +1176,19 @@ function App() {
             <Icon name={item.icon} size={21} />
           </button>
         ))}
+
+        {isAdmin && (
+          <button
+            type="button"
+            className={`nav-button ${tab === "admin" ? "active" : ""}`}
+            onClick={() => openTab("admin")}
+            title="Админ-панель"
+            aria-label="Админ-панель"
+            aria-current={tab === "admin" ? "page" : undefined}
+          >
+            <Icon name="shield" size={21} />
+          </button>
+        )}
 
         <div className="sidebar-spacer" />
 
