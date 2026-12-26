@@ -2,12 +2,45 @@ import Account from "./Account";
 import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Icon, type IconName } from "./icons";
 import "./App.css";
 
 type Tab = "players" | "raid" | "settings" | "account";
 type Theme = "default" | "dark" | "light";
+
+type ThemeOption = {
+  id: Theme;
+  ru: string;
+  en: string;
+  descRu: string;
+  descEn: string;
+};
+
+const themeOptions: ThemeOption[] = [
+  {
+    id: "default",
+    ru: "Стандартная",
+    en: "Standard",
+    descRu: "Матовый чёрный с красным акцентом",
+    descEn: "Matte black with a red accent",
+  },
+  {
+    id: "dark",
+    ru: "Тёмная",
+    en: "Dark",
+    descRu: "Графитовый монохром без цвета",
+    descEn: "Graphite monochrome, no color",
+  },
+  {
+    id: "light",
+    ru: "Белая",
+    en: "Light",
+    descRu: "Светлый интерфейс для дневного света",
+    descEn: "Bright interface for daylight",
+  },
+];
 
 type RaidLanguage = "ru" | "en";
 type SteamPlayer = {
@@ -173,6 +206,7 @@ function RaidCalculator({
   language: RaidLanguage;
 }) {
   const t = language === "ru";
+  const locale = t ? "ru-RU" : "en-US";
 
   const [targetId, setTargetId] = useState("stone");
   const [quantity, setQuantity] = useState(1);
@@ -197,57 +231,72 @@ function RaidCalculator({
   );
 
   return (
-    <section className="page">
+    <section className="page" aria-labelledby="raid-title">
       <div className="page-heading">
         <div>
           <div className="eyebrow">RUST RAID TOOLS</div>
-          <h1>{t ? "Калькулятор рейда" : "Raid Calculator"}</h1>
+          <h1 id="raid-title">
+            {t ? "Калькулятор рейда" : "Raid Calculator"}
+          </h1>
           <p>
             {t
               ? "Рассчитай взрывчатку и серу для уничтожения построек."
               : "Calculate explosives and sulfur needed to raid."}
           </p>
         </div>
-        <div className="heading-icon">⌗</div>
+        <div className="heading-icon" aria-hidden="true">
+          <Icon name="calculator" size={26} />
+        </div>
       </div>
 
       <div className="panel raid-calculator">
-        <label className="field-label">
-          {t ? "ВЫБЕРИ ОБЪЕКТ" : "SELECT TARGET"}
-        </label>
+        <div className="raid-fields">
+          <div className="form-field">
+            <label className="field-label" htmlFor="raid-target">
+              {t ? "ВЫБЕРИ ОБЪЕКТ" : "SELECT TARGET"}
+            </label>
 
-        <select
-          className="raid-select"
-          value={targetId}
-          onChange={(e) => setTargetId(e.target.value)}
-        >
-          {raidTargets.map((item) => (
-            <option key={item.id} value={item.id}>
-              {t ? item.ru : item.en}
-            </option>
-          ))}
-        </select>
+            <select
+              id="raid-target"
+              className="raid-select"
+              value={targetId}
+              onChange={(e) => setTargetId(e.target.value)}
+            >
+              {raidTargets.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {t ? item.ru : item.en}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <label className="field-label quantity-label">
-          {t ? "КОЛИЧЕСТВО ОБЪЕКТОВ" : "NUMBER OF TARGETS"}
-        </label>
+          <div className="form-field">
+            <label className="field-label" htmlFor="raid-quantity">
+              {t ? "КОЛИЧЕСТВО ОБЪЕКТОВ" : "NUMBER OF TARGETS"}
+            </label>
 
-        <input
-          className="raid-quantity"
-          type="number"
-          min="1"
-          max="999"
-          value={quantity}
-          onChange={(e) =>
-            setQuantity(
-              Math.max(1, Math.min(999, Number(e.target.value) || 1))
-            )
-          }
-        />
+            <input
+              id="raid-quantity"
+              className="raid-quantity"
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="999"
+              value={quantity}
+              onChange={(e) =>
+                setQuantity(
+                  Math.max(1, Math.min(999, Number(e.target.value) || 1))
+                )
+              }
+            />
+          </div>
+        </div>
 
         <div className="raid-target-info">
           <span>{t ? "Прочность объекта" : "Target health"}</span>
-          <strong>{target.hp.toLocaleString("ru-RU")} HP</strong>
+          <strong className="num">
+            {target.hp.toLocaleString(locale)} HP
+          </strong>
         </div>
       </div>
 
@@ -262,44 +311,51 @@ function RaidCalculator({
         </div>
 
         <span className="live-label">
-          <span className="status-dot" />
+          <span className="status-dot" aria-hidden="true" />
           {t ? "РАСЧЁТ" : "CALCULATED"}
         </span>
       </div>
 
       <div className="raid-results">
-        {results.map((result) => (
-          <div
-            className={`raid-result-card ${
-              result.id === cheapest.id ? "raid-cheapest" : ""
-            }`}
-            key={result.id}
-          >
-            <div className="raid-result-top">
-              <strong>{t ? result.ru : result.en}</strong>
+        {results.map((result) => {
+          const isCheapest = result.id === cheapest.id;
 
-              {result.id === cheapest.id && (
-                <span className="cheapest-label">
-                  {t ? "ВЫГОДНЕЕ" : "CHEAPEST"}
-                </span>
-              )}
-            </div>
+          return (
+            <div
+              className={`raid-result-card ${
+                isCheapest ? "raid-cheapest" : ""
+              }`}
+              key={result.id}
+            >
+              <div className="raid-result-top">
+                <strong>{t ? result.ru : result.en}</strong>
 
-            <div className="raid-result-bottom">
-              <div>
-                <span>{t ? "Количество" : "Quantity"}</span>
-                <strong>{result.count}</strong>
+                {isCheapest && (
+                  <span className="cheapest-label">
+                    <Icon name="check" size={13} />
+                    {t ? "ВЫГОДНЕЕ" : "CHEAPEST"}
+                  </span>
+                )}
               </div>
 
-              <div>
-                <span>{t ? "Сера" : "Sulfur"}</span>
-                <strong>
-                  {result.totalSulfur.toLocaleString("ru-RU")}
-                </strong>
+              <div className="raid-result-bottom">
+                <div>
+                  <span>{t ? "Количество" : "Quantity"}</span>
+                  <strong className="num">
+                    {result.count.toLocaleString(locale)}
+                  </strong>
+                </div>
+
+                <div>
+                  <span>{t ? "Сера" : "Sulfur"}</span>
+                  <strong className="num">
+                    {result.totalSulfur.toLocaleString(locale)}
+                  </strong>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="panel raid-summary">
@@ -309,50 +365,81 @@ function RaidCalculator({
 
         <h2>{t ? cheapest.ru : cheapest.en}</h2>
 
-        <div className="raid-summary-number">
-          {cheapest.count} {t ? "шт." : "pcs"}
+        <div className="raid-summary-number num">
+          {cheapest.count.toLocaleString(locale)}{" "}
+          <span>{t ? "шт." : "pcs"}</span>
         </div>
 
         <p>
           {t ? "Необходимая сера:" : "Required sulfur:"}
-          <strong>
+          <strong className="num">
             {" "}
-            {cheapest.totalSulfur.toLocaleString("ru-RU")}
+            {cheapest.totalSulfur.toLocaleString(locale)}
           </strong>
         </p>
       </div>
 
-      <div className="notice">
-        <span>ⓘ</span>
-        {t
-          ? "Расчётные значения для ванильного Rust. На модифицированных серверах значения могут отличаться."
-          : "Estimated values for vanilla Rust. Modded servers may differ."}
+      <div className="notice" role="note">
+        <Icon name="info" size={16} className="notice-icon" />
+        <span>
+          {t
+            ? "Расчётные значения для ванильного Rust. На модифицированных серверах значения могут отличаться."
+            : "Estimated values for vanilla Rust. Modded servers may differ."}
+        </span>
       </div>
     </section>
   );
 }
 
+const navItems: { id: Tab; icon: IconName; ru: string; en: string }[] = [
+  { id: "players", icon: "users", ru: "Игроки", en: "Players" },
+  {
+    id: "raid",
+    icon: "calculator",
+    ru: "Калькулятор рейда",
+    en: "Raid Calculator",
+  },
+  { id: "account", icon: "user", ru: "Аккаунт", en: "Account" },
+];
 
 function App() {
   const [theme, setTheme] = useState<Theme>(() => {
-  const saved = localStorage.getItem("rust-track-theme");
+    const saved = localStorage.getItem("rust-track-theme");
 
-  if (saved === "dark" || saved === "light" || saved === "default") {
-    return saved;
-  }
+    if (saved === "dark" || saved === "light" || saved === "default") {
+      return saved;
+    }
 
-  return "default";
-});
+    return "default";
+  });
 
-useEffect(() => {
-  localStorage.setItem("rust-track-theme", theme);
-}, [theme]);
+  // Тема применяется на уровне <html>, поэтому её видят все экраны,
+  // включая экран входа, модальные окна и системные элементы управления.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("rust-track-theme", theme);
+  }, [theme]);
+
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
   const [premiumAccess, setPremiumAccess] = useState(false);
   const [accessLoading, setAccessLoading] = useState(true);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
+
+  // Закрытие модального окна Premium по Escape (доступность диалогов).
+  useEffect(() => {
+    if (!showPremiumModal) return;
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setShowPremiumModal(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showPremiumModal]);
 
   // Проверка Premium
   useEffect(() => {
@@ -418,14 +505,17 @@ useEffect(() => {
       }
     });
 
-    supabase.auth.getSession().then(({ data }) => {
-      if (mounted) {
-        setSession(data.session);
-        setAuthLoading(false);
-      }
-    }).catch(() => {
-      if (mounted) setAuthLoading(false);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) {
+          setSession(data.session);
+          setAuthLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) setAuthLoading(false);
+      });
 
     return () => {
       mounted = false;
@@ -434,7 +524,14 @@ useEffect(() => {
   }, []);
 
   const [tab, setTab] = useState<Tab>("players");
-  const [language, setLanguage] = useState<"ru" | "en">("ru");
+  const [language, setLanguage] = useState<"ru" | "en">(() =>
+    localStorage.getItem("rust-track-language") === "en" ? "en" : "ru"
+  );
+
+  useEffect(() => {
+    localStorage.setItem("rust-track-language", language);
+  }, [language]);
+
   const [search, setSearch] = useState("");
   const [players, setPlayers] = useState<Player[]>(() => {
     try {
@@ -449,28 +546,29 @@ useEffect(() => {
   const [message, setMessage] = useState("");
 
   const t = language === "ru";
-function openTab(nextTab: Tab) {
-  if (
-    (nextTab === "players" || nextTab === "raid") &&
-    !premiumAccess
-  ) {
-    setShowPremiumModal(true);
-    return;
+  const currentTheme =
+    themeOptions.find((option) => option.id === theme) ?? themeOptions[0];
+
+  function openTab(nextTab: Tab) {
+    if ((nextTab === "players" || nextTab === "raid") && !premiumAccess) {
+      setShowPremiumModal(true);
+      return;
+    }
+
+    setTab(nextTab);
   }
 
-  setTab(nextTab);
-}
+  useEffect(() => {
+    if (
+      !accessLoading &&
+      !premiumAccess &&
+      (tab === "players" || tab === "raid")
+    ) {
+      setTab("account");
+      setShowPremiumModal(true);
+    }
+  }, [accessLoading, premiumAccess, tab]);
 
-useEffect(() => {
-  if (
-    !accessLoading &&
-    !premiumAccess &&
-    (tab === "players" || tab === "raid")
-  ) {
-    setTab("account");
-    setShowPremiumModal(true);
-  }
-}, [accessLoading, premiumAccess, tab]);
   useEffect(() => {
     localStorage.setItem("rust-track-players", JSON.stringify(players));
   }, [players]);
@@ -483,9 +581,7 @@ useEffect(() => {
   async function fetchPlayer(id: string) {
     setPlayers((prev) =>
       prev.map((p) =>
-        p.steamid === id
-          ? { ...p, loading: true, error: undefined }
-          : p
+        p.steamid === id ? { ...p, loading: true, error: undefined } : p
       )
     );
 
@@ -495,11 +591,7 @@ useEffect(() => {
       });
 
       setPlayers((prev) =>
-        prev.map((p) =>
-          p.steamid === id
-            ? { ...data, loading: false }
-            : p
-        )
+        prev.map((p) => (p.steamid === id ? { ...data, loading: false } : p))
       );
     } catch (error) {
       setPlayers((prev) =>
@@ -569,6 +661,7 @@ useEffect(() => {
     }, 30000);
 
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [players.map((p) => p.steamid).join(",")]);
 
   function removePlayer(id: string) {
@@ -589,13 +682,15 @@ useEffect(() => {
     return statuses[state]?.[language] ?? (t ? "НЕИЗВЕСТНО" : "UNKNOWN");
   }
 
-   if (authLoading) {
+  if (authLoading) {
     return (
       <div className="auth-screen">
         <div className="auth-card">
           <div className="auth-logo">R</div>
           <h1>RUST TRACK</h1>
-          <p>Проверяем авторизацию...</p>
+          <p className="auth-description">
+            {t ? "Проверяем авторизацию..." : "Checking authorization..."}
+          </p>
         </div>
       </div>
     );
@@ -613,25 +708,28 @@ useEffect(() => {
   }
 
   return (
-    <div className={`app-shell theme-${theme}`}>
+    <div className="app-shell">
       <main className="main-content">
         <header className="topbar">
           <div className="brand">
-            <div className="brand-mark">R</div>
+            <div className="brand-mark" aria-hidden="true">
+              R
+            </div>
             <div>
               <div className="brand-name">RUST TRACK</div>
               <div className="brand-version">DESKTOP APPLICATION</div>
             </div>
           </div>
 
-                    <div className="topbar-account">
-            <div className="system-status">
-              <span className="status-dot" />
-              {session.user.email}
+          <div className="topbar-account">
+            <div className="system-status" title={session.user.email}>
+              <span className="status-dot" aria-hidden="true" />
+              <span className="system-status-email">{session.user.email}</span>
             </div>
 
             <button
-              className="primary-button"
+              type="button"
+              className="logout-button"
               onClick={async () => {
                 const { error } = await supabase.auth.signOut();
                 if (error) {
@@ -639,17 +737,20 @@ useEffect(() => {
                 }
               }}
             >
-              Выйти
+              <Icon name="logout" size={16} />
+              {t ? "Выйти" : "Sign out"}
             </button>
           </div>
         </header>
 
         {tab === "players" && (
-          <section className="page">
+          <section className="page" aria-labelledby="players-title">
             <div className="page-heading">
               <div>
                 <div className="eyebrow">PLAYER MONITORING</div>
-                <h1>{t ? "Отслеживание игроков" : "Player Tracker"}</h1>
+                <h1 id="players-title">
+                  {t ? "Отслеживание игроков" : "Player Tracker"}
+                </h1>
                 <p>
                   {t
                     ? "Следи за игровым статусом Steam-игроков."
@@ -657,34 +758,42 @@ useEffect(() => {
                 </p>
               </div>
 
-              <div className="heading-icon">◎</div>
+              <div className="heading-icon" aria-hidden="true">
+                <Icon name="users" size={26} />
+              </div>
             </div>
 
             <div className="panel search-panel">
-              <label className="field-label">
+              <label className="field-label" htmlFor="player-search">
                 {t ? "ПОИСК ИГРОКА" : "SEARCH PLAYER"}
               </label>
 
               <div className="search-row">
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") addPlayer();
-                  }}
-                  placeholder={
-                    t
-                      ? "Введи Steam ID или ссылку на профиль..."
-                      : "Enter Steam ID or profile URL..."
-                  }
-                />
+                <div className="search-input-wrap">
+                  <Icon name="search" size={17} className="search-icon" />
+                  <input
+                    id="player-search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") addPlayer();
+                    }}
+                    placeholder={
+                      t
+                        ? "Введи Steam ID или ссылку на профиль..."
+                        : "Enter Steam ID or profile URL..."
+                    }
+                  />
+                </div>
 
                 <button
+                  type="button"
                   className="primary-button"
                   onClick={addPlayer}
                   disabled={searching}
                 >
-                  + {t ? "Добавить" : "Add player"}
+                  <Icon name="plus" size={16} />
+                  {t ? "Добавить" : "Add player"}
                 </button>
               </div>
 
@@ -694,7 +803,12 @@ useEffect(() => {
                   : "Steam ID64 and Steam profile URLs are supported."}
               </div>
 
-              {message && <div className="notice">{message}</div>}
+              {message && (
+                <div className="notice notice-inline" role="status">
+                  <Icon name="info" size={16} className="notice-icon" />
+                  <span>{message}</span>
+                </div>
+              )}
             </div>
 
             <div className="section-heading">
@@ -706,14 +820,16 @@ useEffect(() => {
               </div>
 
               <span className="live-label">
-                <span className="status-dot" />
+                <span className="status-dot" aria-hidden="true" />
                 {t ? "МОНИТОРИНГ" : "MONITORING"}
               </span>
             </div>
 
             {players.length === 0 ? (
               <div className="empty-state">
-                <div className="empty-icon">♧</div>
+                <div className="empty-icon" aria-hidden="true">
+                  <Icon name="users" size={32} />
+                </div>
                 <h3>{t ? "Пока нет игроков" : "No players yet"}</h3>
                 <p>
                   {t
@@ -729,15 +845,20 @@ useEffect(() => {
                       <img
                         className="player-avatar"
                         src={player.avatarfull}
-                        alt="Steam avatar"
+                        alt={`Steam avatar: ${player.personaname}`}
                       />
                     ) : (
-                      <div className="player-avatar">?</div>
+                      <div
+                        className="player-avatar player-avatar-empty"
+                        aria-hidden="true"
+                      >
+                        <Icon name="user" size={19} />
+                      </div>
                     )}
 
                     <div className="player-info">
                       <strong>{player.personaname}</strong>
-                      <span>{player.steamid}</span>
+                      <span className="num">{player.steamid}</span>
 
                       {player.gameextrainfo && (
                         <span className="player-game">
@@ -747,9 +868,7 @@ useEffect(() => {
                       )}
 
                       {player.error && (
-                        <span className="player-error">
-                          {player.error}
-                        </span>
+                        <span className="player-error">{player.error}</span>
                       )}
 
                       {player.loading && (
@@ -759,56 +878,72 @@ useEffect(() => {
 
                     <div
                       className={
-                        player.personastate === 0
+                        player.personastate === 0 && !player.loading
                           ? "offline-status"
                           : "online-status"
                       }
                     >
                       <span
                         className={
-                          player.personastate === 0
+                          player.personastate === 0 && !player.loading
                             ? "status-dot offline-dot"
                             : "status-dot"
                         }
+                        aria-hidden="true"
                       />
 
-                      {player.error
+                      {player.loading
                         ? t
-                          ? "ОШИБКА"
-                          : "ERROR"
-                        : getStatus(player.personastate)}
+                          ? "ЗАГРУЗКА"
+                          : "LOADING"
+                        : player.error
+                          ? t
+                            ? "ОШИБКА"
+                            : "ERROR"
+                          : getStatus(player.personastate)}
                     </div>
 
                     <button
+                      type="button"
                       className="remove-button"
                       onClick={() => removePlayer(player.steamid)}
                       title={t ? "Удалить" : "Remove"}
+                      aria-label={
+                        t
+                          ? `Удалить ${player.personaname}`
+                          : `Remove ${player.personaname}`
+                      }
                     >
-                      ×
+                      <Icon name="close" size={18} />
                     </button>
                   </div>
                 ))}
               </div>
             )}
 
-            <div className="notice">
-              <span>ⓘ</span>
-              {t
-                ? "Данные загружаются через Steam Web API. Обновление каждые 30 секунд."
-                : "Data is loaded through Steam Web API. Refresh every 30 seconds."}
+            <div className="notice" role="note">
+              <Icon name="info" size={16} className="notice-icon" />
+              <span>
+                {t
+                  ? "Данные загружаются через Steam Web API. Обновление каждые 30 секунд."
+                  : "Data is loaded through Steam Web API. Refresh every 30 seconds."}
+              </span>
             </div>
           </section>
         )}
-{tab === "account" && session?.user && (
-  <Account userId={session.user.id} />
-)}
+
+        {tab === "account" && session?.user && (
+          <Account userId={session.user.id} />
+        )}
         {tab === "raid" && <RaidCalculator language={language} />}
         {tab === "settings" && (
-          <section className="page">
+          <section className="page" aria-labelledby="settings-title">
             <div className="page-heading">
               <div>
                 <div className="eyebrow">APPLICATION</div>
-                <h1>{t ? "Настройки" : "Settings"}</h1>
+                <h1 id="settings-title">
+                  {t ? "Настройки" : "Settings"}
+                </h1>
                 <p>
                   {t
                     ? "Настрой Rust Track под себя."
@@ -816,60 +951,101 @@ useEffect(() => {
                 </p>
               </div>
 
-              <div className="heading-icon">⚙</div>
+              <div className="heading-icon" aria-hidden="true">
+                <Icon name="settings" size={26} />
+              </div>
             </div>
 
-            <div className="panel F">
-              <h2>{t ? "Язык интерфейса" : "Interface language"}</h2>
+            <div className="panel settings-block">
+              <div className="settings-block-heading">
+                <Icon name="globe" size={18} />
+                <h2>{t ? "Язык интерфейса" : "Interface language"}</h2>
+              </div>
               <p>
-                {t
-                  ? "Выбери язык приложения."
-                  : "Choose application language."}
+                {t ? "Выбери язык приложения." : "Choose application language."}
               </p>
 
-              <div className="language-options">
+              <div
+                className="language-options"
+                role="group"
+                aria-label={t ? "Язык интерфейса" : "Interface language"}
+              >
                 <button
+                  type="button"
                   className={language === "ru" ? "language-active" : ""}
+                  aria-pressed={language === "ru"}
                   onClick={() => setLanguage("ru")}
                 >
-                  🇷🇺 Русский
+                  <span aria-hidden="true">RU</span>
+                  Русский
                 </button>
 
                 <button
+                  type="button"
                   className={language === "en" ? "language-active" : ""}
+                  aria-pressed={language === "en"}
                   onClick={() => setLanguage("en")}
                 >
-                  🇬🇧 English
+                  <span aria-hidden="true">EN</span>
+                  English
                 </button>
               </div>
-              <div className="theme-settings">
-  <h2>{t ? "Тема оформления" : "Appearance"}</h2>
+            </div>
 
-  <p>{t ? "Выбери тему приложения." : "Choose app theme."}</p>
+            <div className="panel settings-block">
+              <div className="settings-block-heading">
+                <Icon name="palette" size={18} />
+                <h2>{t ? "Тема оформления" : "Appearance"}</h2>
+              </div>
+              <p>
+                {t
+                  ? "Выбери тему приложения — она сохранится автоматически."
+                  : "Choose an app theme — it is saved automatically."}
+              </p>
 
-  <div className="language-options">
-    <button
-      className={theme === "default" ? "language-active" : ""}
-      onClick={() => setTheme("default")}
-    >
-      Стандартная
-    </button>
+              <div
+                className="theme-grid"
+                role="group"
+                aria-label={t ? "Тема оформления" : "Appearance"}
+              >
+                {themeOptions.map((option) => {
+                  const active = theme === option.id;
 
-    <button
-      className={theme === "dark" ? "language-active" : ""}
-      onClick={() => setTheme("dark")}
-    >
-      Тёмная
-    </button>
+                  return (
+                    <button
+                      type="button"
+                      key={option.id}
+                      className={`theme-option ${
+                        active ? "theme-active" : ""
+                      }`}
+                      aria-pressed={active}
+                      onClick={() => setTheme(option.id)}
+                    >
+                      <span
+                        className={`theme-preview theme-preview-${option.id}`}
+                        aria-hidden="true"
+                      >
+                        <span className="theme-preview-sidebar" />
+                        <span className="theme-preview-body">
+                          <span className="theme-preview-line" />
+                          <span className="theme-preview-line short" />
+                          <span className="theme-preview-accent" />
+                        </span>
+                      </span>
 
-    <button
-      className={theme === "light" ? "language-active" : ""}
-      onClick={() => setTheme("light")}
-    >
-      Белая
-    </button>
-  </div>
-</div>
+                      <span className="theme-option-text">
+                        <span className="theme-option-name">
+                          {t ? option.ru : option.en}
+                          {active && <Icon name="check" size={14} />}
+                        </span>
+                        <span className="theme-option-desc">
+                          {t ? option.descRu : option.descEn}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="panel settings-panel">
@@ -878,42 +1054,69 @@ useEffect(() => {
 
               <div className="settings-line">
                 <span>{t ? "Тема оформления" : "Appearance"}</span>
-                <strong>
-                  {t ? "Матовая чёрно-красная" : "Matte black & red"}
-                </strong>
+                <strong>{t ? currentTheme.ru : currentTheme.en}</strong>
+              </div>
+
+              <div className="settings-line">
+                <span>{t ? "Язык интерфейса" : "Interface language"}</span>
+                <strong>{language === "ru" ? "Русский" : "English"}</strong>
               </div>
             </div>
           </section>
         )}
-{showPremiumModal && (
-  <div className="premium-overlay">
-    <div className="premium-modal">
-      <div className="premium-modal-icon">♛</div>
-      <h2>Требуется Premium</h2>
-      <p>
-        Эта функция доступна только пользователям
-        с подпиской RUST TRACK Premium.
-      </p>
 
-      <button
-        className="primary-button"
-        onClick={() => {
-          setShowPremiumModal(false);
-          setTab("account");
-        }}
-      >
-        Перейти в аккаунт
-      </button>
+        {showPremiumModal && (
+          <div
+            className="premium-overlay"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                setShowPremiumModal(false);
+              }
+            }}
+          >
+            <div
+              className="premium-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="premium-modal-title"
+            >
+              <div className="premium-modal-icon" aria-hidden="true">
+                <Icon name="crown" size={28} />
+              </div>
+              <h2 id="premium-modal-title">
+                {t ? "Требуется Premium" : "Premium required"}
+              </h2>
+              <p>
+                {t
+                  ? "Эта функция доступна только пользователям с подпиской RUST TRACK Premium."
+                  : "This feature is available only to RUST TRACK Premium subscribers."}
+              </p>
 
-      <button
-        className="premium-close"
-        onClick={() => setShowPremiumModal(false)}
-      >
-        Закрыть
-      </button>
-    </div>
-  </div>
-)}
+              <div className="premium-modal-actions">
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => {
+                    setShowPremiumModal(false);
+                    setTab("account");
+                  }}
+                >
+                  {t ? "Перейти в аккаунт" : "Go to account"}
+                </button>
+
+                <button
+                  type="button"
+                  className="premium-close"
+                  onClick={() => setShowPremiumModal(false)}
+                >
+                  <Icon name="close" size={16} />
+                  {t ? "Закрыть" : "Close"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         <footer className="footer">
           <span>RUST TRACK © 2026</span>
           <span>BUILT FOR RUST PLAYERS</span>
@@ -921,39 +1124,36 @@ useEffect(() => {
       </main>
 
       <aside className="sidebar">
-        <div className="sidebar-logo">R</div>
+        <div className="sidebar-logo" aria-hidden="true">
+          R
+        </div>
         <div className="sidebar-divider" />
 
-        <button
-          className={`nav-button ${tab === "players" ? "active" : ""}`}
-          onClick={() => openTab("players")}
-          title={t ? "Игроки" : "Players"}
-        >
-          <span>◎</span>
-        </button>
+        {navItems.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            className={`nav-button ${tab === item.id ? "active" : ""}`}
+            onClick={() => openTab(item.id)}
+            title={t ? item.ru : item.en}
+            aria-label={t ? item.ru : item.en}
+            aria-current={tab === item.id ? "page" : undefined}
+          >
+            <Icon name={item.icon} size={21} />
+          </button>
+        ))}
 
-        <button
-          className={`nav-button ${tab === "raid" ? "active" : ""}`}
-          onClick={() => openTab("raid")}
-          title={t ? "Калькулятор рейда" : "Raid Calculator"}
-        >
-          <span>⌗</span>
-        </button>
-        <button
-          className={`nav-button ${tab === "account" ? "active" : ""}`}
-          onClick={() => setTab("account")}
-          title="Аккаунт"
-        >
-          <span>♙</span>
-        </button>
         <div className="sidebar-spacer" />
 
         <button
+          type="button"
           className={`nav-button ${tab === "settings" ? "active" : ""}`}
           onClick={() => setTab("settings")}
           title={t ? "Настройки" : "Settings"}
+          aria-label={t ? "Настройки" : "Settings"}
+          aria-current={tab === "settings" ? "page" : undefined}
         >
-          <span>⚙</span>
+          <Icon name="settings" size={21} />
         </button>
 
         <div className="sidebar-version">1.0</div>
