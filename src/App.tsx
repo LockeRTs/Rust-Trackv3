@@ -3,12 +3,27 @@ import AdminPanel from "./Admin";
 import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Icon, type IconName } from "./icons";
+import ItemsPage from "./tools/ItemsPage";
+import RecyclerPage, { formatDuration } from "./tools/RecyclerPage";
+import CamerasPage from "./tools/CamerasPage";
+import DecayPage from "./tools/DecayPage";
+import BreedingPage from "./tools/BreedingPage";
 import "./App.css";
 
-type Tab = "players" | "raid" | "account" | "settings" | "admin";
+type Tab =
+  | "players"
+  | "raid"
+  | "items"
+  | "recycler"
+  | "cameras"
+  | "decay"
+  | "breeding"
+  | "account"
+  | "settings"
+  | "admin";
 type Theme = "default" | "dark" | "light";
 
 type ThemeOption = {
@@ -57,6 +72,34 @@ type Player = SteamPlayer & {
   error?: string;
   loading?: boolean;
 };
+
+type PlayerSession = {
+  start: number;
+  end: number;
+};
+
+type PlayerMeta = {
+  note?: string;
+  group?: string;
+  lastName?: string;
+  previousNames?: string[];
+  online?: boolean;
+  activeSince?: number;
+  sessions?: PlayerSession[];
+  lastSeen?: number;
+};
+
+type PlayerMetaMap = Record<string, PlayerMeta>;
+
+function loadPlayerMeta(): PlayerMetaMap {
+  try {
+    const saved = localStorage.getItem("rust-track-player-meta");
+    const parsed = saved ? JSON.parse(saved) : {};
+    return parsed && typeof parsed === "object" ? (parsed as PlayerMetaMap) : {};
+  } catch {
+    return {};
+  }
+}
 
 type RaidTarget = {
   id: string;
@@ -400,6 +443,21 @@ const navItems: { id: Tab; icon: IconName; ru: string; en: string }[] = [
     ru: "Калькулятор рейда",
     en: "Raid Calculator",
   },
+  {
+    id: "items",
+    icon: "book",
+    ru: "Справочник предметов",
+    en: "Item Database",
+  },
+  { id: "recycler", icon: "recycle", ru: "Переработчик", en: "Recycler" },
+  { id: "cameras", icon: "camera", ru: "Коды камер", en: "Camera Codes" },
+  {
+    id: "decay",
+    icon: "timer",
+    ru: "Калькулятор гниения",
+    en: "Decay Calculator",
+  },
+  { id: "breeding", icon: "dna", ru: "Скрещивание", en: "Breeding" },
   { id: "account", icon: "user", ru: "Аккаунт", en: "Account" },
 ];
 
@@ -552,6 +610,112 @@ function App() {
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [playerMeta, setPlayerMeta] = useState<PlayerMetaMap>(loadPlayerMeta);
+  const playerMetaRef = useRef(playerMeta);
+  const playersRef = useRef(players);
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState("");
+  const [draftGroup, setDraftGroup] = useState("");
+  const [openHistory, setOpenHistory] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    playerMetaRef.current = playerMeta;
+    localStorage.setItem("rust-track-player-meta", JSON.stringify(playerMeta));
+  }, [playerMeta]);
+
+  useEffect(() => {
+    playersRef.current = players;
+  }, [players]);
+
+  function updatePlayerMeta(
+    steamid: string,
+    updater: (prev: PlayerMeta) => PlayerMeta
+  ) {
+    const current = playerMetaRef.current;
+    const next: PlayerMetaMap = {
+      ...current,
+      [steamid]: updater(current[steamid] ?? {}),
+    };
+    playerMetaRef.current = next;
+    setPlayerMeta(next);
+  }
+
+  // Фиксируем историю ников, сессии онлайна и время последней активности.
+  function observePlayer(data: SteamPlayer) {
+    const now = Date.now();
+    updatePlayerMeta(data.steamid, (prev) => {
+      const meta: PlayerMeta = { ...prev };
+      const sessions = prev.sessions ? [...prev.sessions] : [];
+
+      // Если приложение было закрыто дольше 10 минут — закрываем прошлую сессию.
+      if (
+        meta.online &&
+        meta.activeSince &&
+        meta.lastSeen &&
+        now - meta.lastSeen > 10 * 60 * 1000
+      ) {
+        sessions.push({ start: meta.activeSince, end: meta.lastSeen });
+        meta.activeSince = undefined;
+        meta.online = false;
+      }
+
+      if (meta.lastName && meta.lastName !== data.personaname) {
+        const names = meta.previousNames ? [...meta.previousNames] : [];
+        if (!names.includes(meta.lastName)) names.push(meta.lastName);
+        meta.previousNames = names.slice(-10);
+      }
+      meta.lastName = data.personaname;
+
+      const online = data.personastate !== 0;
+      if (!meta.online && online) {
+        meta.activeSince = now;
+      } else if (meta.online && !online) {
+        if (meta.activeSince) {
+          sessions.push({ start: meta.activeSince, end: now });
+        }
+        meta.activeSince = undefined;
+      }
+      meta.online = online;
+      meta.sessions = sessions.slice(-40);
+      meta.lastSeen = now;
+      return meta;
+    });
+  }
+
+  function savePlayerMeta(steamid: string) {
+    updatePlayerMeta(steamid, (prev) => ({
+      ...prev,
+      note: draftNote.trim() || undefined,
+      group: draftGroup.trim() || undefined,
+    }));
+    setEditingPlayerId(null);
+  }
+
+  function startEditingPlayer(player: Player) {
+    const meta = playerMetaRef.current[player.steamid] ?? {};
+    setDraftNote(meta.note ?? "");
+    setDraftGroup(meta.group ?? "");
+    setEditingPlayerId(player.steamid);
+  }
+
+  function formatDateTime(timestamp: number): string {
+    return new Date(timestamp).toLocaleString(t ? "ru-RU" : "en-US", {
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function playerSessions(meta: PlayerMeta | undefined): PlayerSession[] {
+    if (!meta) return [];
+    const list = meta.sessions ? [...meta.sessions] : [];
+    if (meta.online && meta.activeSince) {
+      list.push({ start: meta.activeSince, end: Date.now() });
+    }
+    return list;
+  }
+
   const t = language === "ru";
   const currentTheme =
     themeOptions.find((option) => option.id === theme) ?? themeOptions[0];
@@ -608,6 +772,8 @@ function App() {
       const data = await invoke<SteamPlayer>("get_steam_player", {
         steamId: id,
       });
+
+      observePlayer(data);
 
       setPlayers((prev) =>
         prev.map((p) => (p.steamid === id ? { ...data, loading: false } : p))
@@ -867,8 +1033,23 @@ function App() {
               </div>
             ) : (
               <div className="player-list">
-                {players.map((player) => (
-                  <div className="player-card" key={player.steamid}>
+                {players.map((player) => {
+                  const meta = playerMeta[player.steamid];
+                  const editing = editingPlayerId === player.steamid;
+                  const historyShown = !!openHistory[player.steamid];
+                  const sessions = playerSessions(meta);
+                  const totalOnline = sessions.reduce(
+                    (sum, session) => sum + (session.end - session.start),
+                    0
+                  );
+
+                  return (
+                  <div
+                    className={`player-card ${
+                      editing || historyShown ? "player-card-expanded" : ""
+                    }`}
+                    key={player.steamid}
+                  >
                     {player.avatarfull ? (
                       <img
                         className="player-avatar"
@@ -902,6 +1083,182 @@ function App() {
                       {player.loading && (
                         <span>{t ? "Обновление..." : "Updating..."}</span>
                       )}
+
+                      {meta?.group && (
+                        <span className="player-meta-chips">
+                          <span className="player-group-chip">
+                            {t ? "Группа: " : "Group: "}
+                            {meta.group}
+                          </span>
+                        </span>
+                      )}
+
+                      {meta?.note && (
+                        <span className="player-note">{meta.note}</span>
+                      )}
+
+                      {meta?.previousNames &&
+                        meta.previousNames.length > 0 && (
+                          <span className="player-prev-names">
+                            {t ? "Ранее: " : "Previously: "}
+                            {meta.previousNames.join(", ")}
+                          </span>
+                        )}
+
+                      {editing && (
+                        <div className="player-meta-editor">
+                          <input
+                            className="tool-input"
+                            value={draftGroup}
+                            onChange={(e) => setDraftGroup(e.target.value)}
+                            placeholder={
+                              t
+                                ? "Группа или клан (необязательно)"
+                                : "Group or clan (optional)"
+                            }
+                            aria-label={
+                              t ? "Группа игрока" : "Player group"
+                            }
+                            maxLength={40}
+                          />
+                          <textarea
+                            className="tool-input"
+                            rows={2}
+                            value={draftNote}
+                            onChange={(e) => setDraftNote(e.target.value)}
+                            placeholder={
+                              t
+                                ? "Заметка: где живёт, когда играет, чем опасен..."
+                                : "Note: base location, play time, threat level..."
+                            }
+                            aria-label={t ? "Заметка об игроке" : "Player note"}
+                            maxLength={300}
+                          />
+                          <div className="player-meta-editor-actions">
+                            <button
+                              type="button"
+                              className="primary-button small-button"
+                              onClick={() => savePlayerMeta(player.steamid)}
+                            >
+                              <Icon name="check" size={14} />
+                              {t ? "Сохранить" : "Save"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-button"
+                              onClick={() => setEditingPlayerId(null)}
+                            >
+                              {t ? "Отмена" : "Cancel"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {historyShown && (
+                        <div className="player-history-panel">
+                          <div className="player-history-row">
+                            <span>{t ? "Последняя активность" : "Last seen"}</span>
+                            <strong>
+                              {meta?.lastSeen
+                                ? formatDateTime(meta.lastSeen)
+                                : "—"}
+                            </strong>
+                          </div>
+                          <div className="player-history-row">
+                            <span>{t ? "Всего в сети" : "Total online"}</span>
+                            <strong>
+                              {formatDuration(totalOnline / 1000, language)}
+                            </strong>
+                          </div>
+                          <div className="player-history-row">
+                            <span>{t ? "Сессий" : "Sessions"}</span>
+                            <strong className="num">{sessions.length}</strong>
+                          </div>
+
+                          {sessions.length > 0 && (
+                            <ul className="player-session-list">
+                              {sessions
+                                .slice(-5)
+                                .reverse()
+                                .map((session, index) => (
+                                  <li key={`${session.start}-${index}`}>
+                                    <span>
+                                      {formatDateTime(session.start)} —{" "}
+                                      {formatDateTime(session.end)}
+                                    </span>
+                                    <strong>
+                                      {formatDuration(
+                                        Math.max(
+                                          1,
+                                          (session.end - session.start) / 1000
+                                        ),
+                                        language
+                                      )}
+                                    </strong>
+                                  </li>
+                                ))}
+                            </ul>
+                          )}
+
+                          {meta?.previousNames &&
+                            meta.previousNames.length > 0 && (
+                              <div className="player-history-row">
+                                <span>{t ? "Прежние ники" : "Previous names"}</span>
+                                <strong>{meta.previousNames.join(", ")}</strong>
+                              </div>
+                            )}
+
+                          <p className="player-history-hint">
+                            {t
+                              ? "История копится, пока приложение открыто и периодически обновляет игрока."
+                              : "History accumulates while the app is open and refreshing the player."}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="player-meta-actions">
+                      <button
+                        type="button"
+                        className={`icon-action ${editing ? "icon-action-active" : ""}`}
+                        onClick={() =>
+                          editing
+                            ? setEditingPlayerId(null)
+                            : startEditingPlayer(player)
+                        }
+                        title={
+                          t ? "Заметка и группа" : "Note and group"
+                        }
+                        aria-label={
+                          t
+                            ? `Заметка и группа: ${player.personaname}`
+                            : `Note and group: ${player.personaname}`
+                        }
+                        aria-pressed={editing}
+                      >
+                        <Icon name="note" size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`icon-action ${historyShown ? "icon-action-active" : ""}`}
+                        onClick={() =>
+                          setOpenHistory((prev) => ({
+                            ...prev,
+                            [player.steamid]: !prev[player.steamid],
+                          }))
+                        }
+                        title={
+                          t ? "История игрока" : "Player history"
+                        }
+                        aria-label={
+                          t
+                            ? `История игрока: ${player.personaname}`
+                            : `Player history: ${player.personaname}`
+                        }
+                        aria-expanded={historyShown}
+                      >
+                        <Icon name="history" size={15} />
+                      </button>
                     </div>
 
                     <div
@@ -945,7 +1302,8 @@ function App() {
                       <Icon name="close" size={18} />
                     </button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -953,8 +1311,8 @@ function App() {
               <Icon name="info" size={16} className="notice-icon" />
               <span>
                 {t
-                  ? "Данные загружаются через Steam Web API. Обновление каждые 30 секунд."
-                  : "Data is loaded through Steam Web API. Refresh every 30 seconds."}
+                  ? "Данные загружаются через Steam Web API. Обновление каждые 30 секунд. Заметки, группы, история ников и сессии хранятся локально на этом ПК."
+                  : "Data is loaded through Steam Web API. Refresh every 30 seconds. Notes, groups, name history and sessions are stored locally on this PC."}
               </span>
             </div>
           </section>
@@ -970,6 +1328,17 @@ function App() {
           <AdminPanel userId={session.user.id} />
         )}
         {accessReady && tab === "raid" && <RaidCalculator language={language} />}
+        {accessReady && tab === "items" && <ItemsPage language={language} />}
+        {accessReady && tab === "recycler" && (
+          <RecyclerPage language={language} />
+        )}
+        {accessReady && tab === "cameras" && (
+          <CamerasPage language={language} />
+        )}
+        {accessReady && tab === "decay" && <DecayPage language={language} />}
+        {accessReady && tab === "breeding" && (
+          <BreedingPage language={language} />
+        )}
         {tab === "settings" && (
           <section className="page" aria-labelledby="settings-title">
             <div className="page-heading">
