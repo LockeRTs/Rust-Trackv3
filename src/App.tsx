@@ -60,6 +60,36 @@ const themeOptions: ThemeOption[] = [
 
 type RaidLanguage = "ru" | "en";
 
+const SUPPORT_CARD = "2204 1201 2208 4748";
+const SUPPORT_CARD_DIGITS = SUPPORT_CARD.replace(/\s+/g, "");
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Резервный способ ниже.
+  }
+
+  try {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 type Player = SteamPlayer & {
   error?: string;
   loading?: boolean;
@@ -577,6 +607,7 @@ function App() {
 
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState("");
+  const [supportCopied, setSupportCopied] = useState(false);
 
   const [playerMeta, setPlayerMeta] = useState<PlayerMetaMap>(loadPlayerMeta);
   const playerMetaRef = useRef(playerMeta);
@@ -1426,9 +1457,74 @@ function App() {
               </div>
             </div>
 
+            <div className="panel settings-block support-block">
+              <div className="settings-block-heading">
+                <Icon name="heart" size={18} />
+                <h2>{t ? "Поддержать автора" : "Support the author"}</h2>
+              </div>
+              <p>
+                {t
+                  ? "RUST TRACK бесплатен для всех. Если хочешь поддержать развитие проекта, можно перевести любую сумму по реквизитам ниже."
+                  : "RUST TRACK is free for everyone. If you would like to support the project, you can send a donation using the details below."}
+              </p>
+
+              <div className="support-list">
+                <div className="support-row">
+                  <div className="support-info">
+                    <span className="support-label">Bank Card (Russia)</span>
+                    <strong className="support-value num">
+                      {SUPPORT_CARD}
+                    </strong>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="ghost-button support-copy"
+                    onClick={async () => {
+                      const ok = await copyToClipboard(SUPPORT_CARD_DIGITS);
+                      setSupportCopied(ok);
+                      if (ok) {
+                        window.setTimeout(() => setSupportCopied(false), 1800);
+                      }
+                    }}
+                  >
+                    <Icon
+                      name={supportCopied ? "check" : "copy"}
+                      size={16}
+                    />
+                    {supportCopied
+                      ? t
+                        ? "Скопировано"
+                        : "Copied"
+                      : t
+                        ? "Копировать"
+                        : "Copy"}
+                  </button>
+                </div>
+
+                <div className="support-row support-row-soon">
+                  <div className="support-info">
+                    <span className="support-label">USDT</span>
+                    <strong className="support-value">
+                      {t ? "Скоро..." : "Soon..."}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="support-row support-row-soon">
+                  <div className="support-info">
+                    <span className="support-label">TON</span>
+                    <strong className="support-value">
+                      {t ? "Скоро..." : "Soon..."}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <div className="panel settings-panel">
               <h2>RUST TRACK</h2>
-              <p>Desktop Application · Version 1.0</p>
+              <p>Desktop Application · Version 0.3.1</p>
 
               <div className="settings-line">
                 <span>{t ? "Тема оформления" : "Appearance"}</span>
@@ -1498,7 +1594,7 @@ function App() {
           <Icon name="settings" size={21} />
         </button>
 
-        <div className="sidebar-version">0.3</div>
+        <div className="sidebar-version">0.3.1</div>
       </aside>
     </div>
   );

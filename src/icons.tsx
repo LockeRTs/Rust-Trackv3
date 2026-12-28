@@ -14,6 +14,7 @@ export type IconName =
   | "check"
   | "globe"
   | "palette"
+  | "heart"
   | "shield"
   | "refresh"
   | "book"
@@ -122,6 +123,9 @@ const paths: Record<IconName, ReactNode> = {
       <circle cx="6.5" cy="12.5" r=".6" fill="currentColor" />
       <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-4.9-4.5-8.6-10-8.6z" />
     </>
+  ),
+  heart: (
+    <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
   ),
   shield: (
     <>
