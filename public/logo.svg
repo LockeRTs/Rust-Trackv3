@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="RUST TRACK">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#18181d"/>
+      <stop offset="0.55" stop-color="#101014"/>
+      <stop offset="1" stop-color="#0a0a0d"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e24651"/>
+      <stop offset="1" stop-color="#b62530"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <rect x="18" y="18" width="988" height="988" rx="212" fill="none" stroke="#2b2b33" stroke-width="10"/>
+
+  <!-- tracking reticle -->
+  <circle cx="512" cy="512" r="346" fill="none" stroke="#2a2a32" stroke-width="24"/>
+  <path d="M512 120V228M512 796V904M120 512H228M796 512H904"
+        fill="none" stroke="#c9313c" stroke-width="36" stroke-linecap="round"/>
+  <circle cx="512" cy="512" r="286" fill="none" stroke="#c9313c" stroke-width="8" stroke-dasharray="26 44" stroke-linecap="round" opacity="0.55"/>
+
+  <!-- angular R monogram -->
+  <path d="M366 730V312H560C674 312 736 364 736 452C736 526 692 574 612 588"
+        fill="none" stroke="#f2f2f4" stroke-width="104" stroke-linecap="square" stroke-linejoin="round"/>
+  <path d="M612 588L752 730"
+        fill="none" stroke="url(#red)" stroke-width="104" stroke-linecap="square" stroke-linejoin="round"/>
+
+  <!-- forward track accent -->
+  <path d="M262 798H410" fill="none" stroke="#c9313c" stroke-width="26" stroke-linecap="round"/>
+  <path d="M438 798H488" fill="none" stroke="#5d5d66" stroke-width="26" stroke-linecap="round"/>
+</svg>

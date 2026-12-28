@@ -231,20 +231,16 @@ a:focus-visible {
 
 .brand-mark,
 .sidebar-logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-weight: 800;
-  border-radius: 9px;
-  letter-spacing: -0.5px;
+  display: block;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
 }
 
 .brand-mark {
   width: 39px;
   height: 39px;
-  font-size: 23px;
   flex-shrink: 0;
   box-shadow: 0 8px 24px var(--accent-glow);
 }
@@ -1187,14 +1183,12 @@ h1 {
 .auth-logo {
   width: 52px;
   height: 52px;
-  display: grid;
-  place-items: center;
+  display: block;
+  object-fit: cover;
   margin-bottom: 27px;
   border-radius: 13px;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 30px;
-  font-weight: 800;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
   box-shadow: 0 10px 30px var(--accent-glow);
 }
 
@@ -1369,10 +1363,11 @@ h1 {
   font-weight: 800;
 }
 
-.premium-description {
+.account-note {
   margin-top: 12px;
-  color: var(--accent-text);
+  color: var(--text-muted);
   font-size: 11px;
+  line-height: 1.5;
 }
 
 .admin-section {
@@ -1415,128 +1410,6 @@ h1 {
   font-size: 10px;
 }
 
-.premium-grant,
-.premium-revoke {
-  flex-shrink: 0;
-  padding: 10px 13px;
-  border-radius: 8px;
-  font-size: 10px;
-  font-weight: 700;
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    opacity 0.2s ease;
-}
-
-.premium-grant {
-  color: var(--accent-contrast);
-  background: var(--accent);
-  border: 1px solid var(--accent-border);
-}
-
-.premium-grant:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.premium-revoke {
-  color: var(--danger-text);
-  background: var(--danger-bg);
-  border: 1px solid var(--danger-border);
-}
-
-.premium-revoke:hover:not(:disabled) {
-  filter: brightness(1.12);
-}
-
-.premium-grant:disabled,
-.premium-revoke:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-/* ============================================================
-   Premium modal
-   ============================================================ */
-
-.premium-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--overlay);
-  backdrop-filter: blur(6px);
-}
-
-.premium-modal {
-  width: 100%;
-  max-width: 420px;
-  padding: 32px;
-  text-align: center;
-  background: var(--surface);
-  border: 1px solid var(--accent-border);
-  border-radius: 18px;
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-
-.premium-modal-icon {
-  width: 58px;
-  height: 58px;
-  margin: 0 auto 20px;
-  display: grid;
-  place-items: center;
-  border-radius: 16px;
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  color: var(--accent-text);
-}
-
-.premium-modal h2 {
-  margin: 0;
-  font-size: 20px;
-  letter-spacing: -0.3px;
-}
-
-.premium-modal p {
-  margin: 12px 0 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.premium-modal-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 24px;
-}
-
-.premium-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 42px;
-  border-radius: 9px;
-  border: 1px solid var(--border-strong);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.premium-close:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--text);
-}
-
 /* ============================================================
    Footer & sidebar
    ============================================================ */
@@ -1566,7 +1439,6 @@ h1 {
 .sidebar-logo {
   width: 36px;
   height: 36px;
-  font-size: 21px;
   margin-bottom: 19px;
   box-shadow: 0 6px 18px var(--accent-glow);
 }
@@ -1939,13 +1811,6 @@ h1 {
   line-height: 1;
 }
 
-.admin-user-info .badge-premium {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-text);
-}
-
-.admin-user-info .badge-free,
 .admin-user-info .badge-role {
   background: var(--surface);
   border-color: var(--border);
@@ -1983,11 +1848,6 @@ h1 {
   .admin-user-card {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .admin-user-card .premium-grant,
-  .admin-user-card .premium-revoke {
-    width: 100%;
   }
 }
 

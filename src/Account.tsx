@@ -7,9 +7,6 @@ type Profile = {
   username: string;
   role: string;
   is_admin: boolean | null;
-  is_premium: boolean;
-  premium: boolean;
-  premium_until: string | null;
 };
 
 type AccountProps = {
@@ -29,9 +26,7 @@ export default function Account({ userId, onOpenAdmin }: AccountProps) {
     try {
       const { data, error } = await supabase
         .from("profiles")
-        .select(
-          "id, username, role, is_admin, is_premium, premium, premium_until"
-        )
+        .select("id, username, role, is_admin")
         .eq("id", userId)
         .single();
 
@@ -76,7 +71,6 @@ export default function Account({ userId, onOpenAdmin }: AccountProps) {
   }
 
   const isAdmin = profile.role === "admin" || profile.is_admin === true;
-  const hasPremium = profile.is_premium || profile.premium || isAdmin;
 
   return (
     <section className="page" aria-labelledby="account-title">
@@ -103,19 +97,13 @@ export default function Account({ userId, onOpenAdmin }: AccountProps) {
         </div>
 
         <div className="account-status">
-          <span>Статус аккаунта</span>
-          <strong>{hasPremium ? "PREMIUM" : "FREE"}</strong>
+          <span>Доступ к функциям</span>
+          <strong>ПОЛНЫЙ ДОСТУП</strong>
         </div>
 
-        {hasPremium && (
-          <div className="premium-description">
-            {profile.premium_until
-              ? `Premium до ${new Date(profile.premium_until).toLocaleDateString("ru-RU")}`
-              : isAdmin
-                ? "Полный доступ администратора"
-                : "Premium активен без ограничения срока"}
-          </div>
-        )}
+        <div className="account-note">
+          Все функции RUST TRACK бесплатны для авторизованных пользователей.
+        </div>
 
         {isAdmin && onOpenAdmin && (
           <div className="account-actions">

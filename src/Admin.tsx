@@ -7,27 +7,19 @@ type AdminProfile = {
   username: string;
   role: string;
   is_admin: boolean | null;
-  is_premium: boolean;
-  premium: boolean;
-  premium_until: string | null;
   created_at: string | null;
 };
 
-type Filter = "all" | "premium" | "free" | "admins";
+type Filter = "all" | "users" | "admins";
 
 type AdminPanelProps = {
   userId: string;
 };
 
-const profileFields =
-  "id, username, role, is_admin, is_premium, premium, premium_until, created_at";
+const profileFields = "id, username, role, is_admin, created_at";
 
 function isAdminProfile(user: AdminProfile) {
   return user.role === "admin" || user.is_admin === true;
-}
-
-function hasPremiumAccess(user: AdminProfile) {
-  return user.is_premium || user.premium || isAdminProfile(user);
 }
 
 function formatDate(value: string | null) {
@@ -52,8 +44,6 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
   const [filter, setFilter] = useState<Filter>("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   async function loadUsers(query: string, silent = false) {
@@ -110,22 +100,19 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
   }, [userId]);
 
   const stats = useMemo(() => {
-    const premium = users.filter(hasPremiumAccess).length;
+    const admins = users.filter(isAdminProfile).length;
 
     return {
       total: users.length,
-      premium,
-      admins: users.filter(isAdminProfile).length,
-      free: users.length - premium,
+      admins,
+      users: users.length - admins,
     };
   }, [users]);
 
   const visibleUsers = useMemo(() => {
     switch (filter) {
-      case "premium":
-        return users.filter(hasPremiumAccess);
-      case "free":
-        return users.filter((user) => !hasPremiumAccess(user));
+      case "users":
+        return users.filter((user) => !isAdminProfile(user));
       case "admins":
         return users.filter(isAdminProfile);
       default:
@@ -135,66 +122,12 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
 
   function runSearch() {
     setAppliedSearch(search);
-    setMessage("");
     loadUsers(search);
-  }
-
-  async function changePremium(user: AdminProfile, enabled: boolean) {
-    const action = enabled ? "Выдать" : "Забрать";
-
-    if (!window.confirm(`${action} Premium у пользователя ${user.username}?`)) {
-      return;
-    }
-
-    setBusyId(user.id);
-    setMessage("");
-    setError("");
-
-    try {
-      const { error } = await supabase
-        .from("profiles")
-        .update({
-          is_premium: enabled,
-          premium: enabled,
-          premium_until: null,
-        })
-        .eq("id", user.id);
-
-      if (error) throw error;
-
-      setMessage(
-        enabled
-          ? `Premium выдан пользователю ${user.username}.`
-          : `Premium забран у пользователя ${user.username}.`
-      );
-
-      setUsers((prev) =>
-        prev.map((item) =>
-          item.id === user.id
-            ? {
-                ...item,
-                is_premium: enabled,
-                premium: enabled,
-                premium_until: null,
-              }
-            : item
-        )
-      );
-
-      await loadUsers(appliedSearch, true);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось изменить Premium."
-      );
-    } finally {
-      setBusyId(null);
-    }
   }
 
   const filterChips: { id: Filter; label: string; count: number }[] = [
     { id: "all", label: "Все", count: stats.total },
-    { id: "premium", label: "Premium", count: stats.premium },
-    { id: "free", label: "Без Premium", count: stats.free },
+    { id: "users", label: "Пользователи", count: stats.users },
     { id: "admins", label: "Админы", count: stats.admins },
   ];
 
@@ -204,7 +137,7 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
         <div>
           <div className="eyebrow">ADMIN CONSOLE</div>
           <h1 id="admin-title">Админ-панель</h1>
-          <p>Управление пользователями и Premium-доступом.</p>
+          <p>Просмотр пользователей RUST TRACK.</p>
         </div>
 
         <div className="heading-icon" aria-hidden="true">
@@ -239,11 +172,11 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
 
             <div className="stat-card">
               <span className="stat-icon" aria-hidden="true">
-                <Icon name="crown" size={19} />
+                <Icon name="user" size={19} />
               </span>
               <div>
-                <span>Premium</span>
-                <strong className="num">{stats.premium}</strong>
+                <span>Пользователи</span>
+                <strong className="num">{stats.users}</strong>
               </div>
             </div>
 
@@ -256,23 +189,8 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
                 <strong className="num">{stats.admins}</strong>
               </div>
             </div>
-
-            <div className="stat-card">
-              <span className="stat-icon" aria-hidden="true">
-                <Icon name="user" size={19} />
-              </span>
-              <div>
-                <span>Без Premium</span>
-                <strong className="num">{stats.free}</strong>
-              </div>
-            </div>
           </div>
 
-          {message && (
-            <div className="auth-message admin-flash" role="status">
-              {message}
-            </div>
-          )}
           {error && (
             <div className="auth-error admin-flash" role="alert">
               {error}
@@ -291,7 +209,7 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
                 type="button"
                 className="secondary-button"
                 onClick={() => loadUsers(appliedSearch, true)}
-                disabled={refreshing || busyId !== null}
+                disabled={refreshing}
               >
                 <Icon name="refresh" size={15} />
                 {refreshing ? "Обновление..." : "Обновить"}
@@ -376,9 +294,6 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
             <div className="admin-user-list admin-panel-list">
               {visibleUsers.map((user) => {
                 const admin = isAdminProfile(user);
-                const premium = hasPremiumAccess(user);
-                const busy = busyId === user.id;
-                const until = formatDate(user.premium_until);
                 const registered = formatDate(user.created_at);
 
                 return (
@@ -394,14 +309,6 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
                         <div className="admin-user-badges">
                           <span
                             className={`badge ${
-                              premium ? "badge-premium" : "badge-free"
-                            }`}
-                          >
-                            {premium ? "PREMIUM" : "FREE"}
-                          </span>
-
-                          <span
-                            className={`badge ${
                               admin ? "badge-admin" : "badge-role"
                             }`}
                           >
@@ -413,27 +320,9 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
                           {registered
                             ? `В системе с ${registered}`
                             : "Дата регистрации неизвестна"}
-                          {until ? ` · Premium до ${until}` : ""}
                         </span>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      className={
-                        premium ? "premium-revoke" : "premium-grant"
-                      }
-                      disabled={busyId !== null || admin}
-                      onClick={() => changePremium(user, !premium)}
-                    >
-                      {admin
-                        ? "Админ"
-                        : busy
-                          ? "Сохранение..."
-                          : premium
-                            ? "Забрать Premium"
-                            : "Выдать Premium"}
-                    </button>
                   </div>
                 );
               })}

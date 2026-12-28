@@ -1,0 +1,4 @@
+project_id = "rust-track"
+
+[functions.steam-player]
+verify_jwt = true

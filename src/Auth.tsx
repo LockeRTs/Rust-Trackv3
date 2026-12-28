@@ -81,7 +81,12 @@ export default function Auth({ onAuthenticated }: AuthProps) {
   return (
     <div className="auth-screen">
       <div className="auth-card">
-        <div className="auth-logo">R</div>
+        <img
+          className="auth-logo"
+          src="/logo.png"
+          alt=""
+          aria-hidden="true"
+        />
 
         <div className="eyebrow">RUST TRACK ACCOUNT</div>
         <h1>{mode === "login" ? "С возвращением" : "Создать аккаунт"}</h1>

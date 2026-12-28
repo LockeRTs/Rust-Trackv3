@@ -1,0 +1,35 @@
+name: Deploy Steam proxy
+
+# Ручной деплой серверной функции steam-player и секрета STEAM_API_KEY в Supabase.
+# Нужны секреты репозитория: SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, STEAM_API_KEY.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download source code
+        uses: actions/checkout@v4
+
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Deploy steam-player function
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+        run: supabase functions deploy steam-player --project-ref "$SUPABASE_PROJECT_ID"
+
+      - name: Set STEAM_API_KEY secret
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
+        run: supabase secrets set "STEAM_API_KEY=$STEAM_API_KEY" --project-ref "$SUPABASE_PROJECT_ID"

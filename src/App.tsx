@@ -4,7 +4,7 @@ import Auth from "./Auth";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { fetchSteamPlayers, type SteamPlayer } from "./lib/steam";
 import { Icon, type IconName } from "./icons";
 import ItemsPage from "./tools/ItemsPage";
 import RecyclerPage, { formatDuration } from "./tools/RecyclerPage";
@@ -59,14 +59,6 @@ const themeOptions: ThemeOption[] = [
 ];
 
 type RaidLanguage = "ru" | "en";
-type SteamPlayer = {
-  steamid: string;
-  personaname: string;
-  avatarfull: string;
-  profileurl: string;
-  personastate: number;
-  gameextrainfo?: string;
-};
 
 type Player = SteamPlayer & {
   error?: string;
@@ -482,38 +474,22 @@ function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
 
-  const [premiumAccess, setPremiumAccess] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  // ID пользователя, для которого уже загружены права и Premium.
+  // ID пользователя, для которого уже загружены права администратора.
   const [accessFor, setAccessFor] = useState<string | null>(null);
-  const [showPremiumModal, setShowPremiumModal] = useState(false);
 
   const accessReady =
     !!session?.user?.id && accessFor === session.user.id;
 
-  // Закрытие модального окна Premium по Escape (доступность диалогов).
-  useEffect(() => {
-    if (!showPremiumModal) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setShowPremiumModal(false);
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showPremiumModal]);
-
-  // Проверка прав администратора и Premium
+  // Проверка прав администратора. Все инструменты приложения бесплатны
+  // и доступны любому авторизованному пользователю.
   useEffect(() => {
     let active = true;
 
-    async function checkPremium() {
+    async function checkAccess() {
       const userId = session?.user?.id;
 
       if (!userId) {
-        setPremiumAccess(false);
         setIsAdmin(false);
         setAccessFor(null);
         return;
@@ -522,35 +498,27 @@ function App() {
       try {
         const { data, error } = await supabase
           .from("profiles")
-          .select("role, is_admin, is_premium, premium")
+          .select("role, is_admin")
           .eq("id", userId)
           .maybeSingle();
 
         if (error) throw error;
 
-        const admin =
-          data?.role === "admin" || data?.is_admin === true;
-
-        const hasPremium =
-          data?.is_premium === true || data?.premium === true;
-
         if (active) {
-          setIsAdmin(admin);
-          setPremiumAccess(admin || hasPremium);
+          setIsAdmin(data?.role === "admin" || data?.is_admin === true);
           setAccessFor(userId);
         }
       } catch (error) {
-        console.error("Ошибка проверки Premium:", error);
+        console.error("Ошибка проверки прав администратора:", error);
 
         if (active) {
           setIsAdmin(false);
-          setPremiumAccess(false);
           setAccessFor(userId);
         }
       }
     }
 
-    checkPremium();
+    checkAccess();
 
     return () => {
       active = false;
@@ -723,15 +691,7 @@ function App() {
   function openTab(nextTab: Tab) {
     if (!accessReady) return;
 
-    if (nextTab === "admin") {
-      if (isAdmin) {
-        setTab("admin");
-      }
-      return;
-    }
-
-    if ((nextTab === "players" || nextTab === "raid") && !premiumAccess) {
-      setShowPremiumModal(true);
+    if (nextTab === "admin" && !isAdmin) {
       return;
     }
 
@@ -743,14 +703,8 @@ function App() {
 
     if (!isAdmin && tab === "admin") {
       setTab("account");
-      return;
     }
-
-    if (!premiumAccess && (tab === "players" || tab === "raid")) {
-      setTab("account");
-      setShowPremiumModal(true);
-    }
-  }, [accessReady, isAdmin, premiumAccess, tab]);
+  }, [accessReady, isAdmin, tab]);
 
   useEffect(() => {
     localStorage.setItem("rust-track-players", JSON.stringify(players));
@@ -761,32 +715,47 @@ function App() {
     return match ? match[0] : null;
   }
 
-  async function fetchPlayer(id: string) {
+  async function fetchPlayers(ids: string[]) {
+    if (ids.length === 0) return;
+    const uniqueIds = Array.from(new Set(ids));
+
     setPlayers((prev) =>
       prev.map((p) =>
-        p.steamid === id ? { ...p, loading: true, error: undefined } : p
+        uniqueIds.includes(p.steamid)
+          ? { ...p, loading: true, error: undefined }
+          : p
       )
     );
 
     try {
-      const data = await invoke<SteamPlayer>("get_steam_player", {
-        steamId: id,
-      });
+      const data = await fetchSteamPlayers(uniqueIds);
+      const byId = new Map(data.map((item) => [item.steamid, item]));
 
-      observePlayer(data);
+      data.forEach((item) => observePlayer(item));
 
       setPlayers((prev) =>
-        prev.map((p) => (p.steamid === id ? { ...data, loading: false } : p))
-      );
-    } catch (error) {
-      setPlayers((prev) =>
-        prev.map((p) =>
-          p.steamid === id
-            ? {
+        prev.map((p) => {
+          if (!uniqueIds.includes(p.steamid)) return p;
+
+          const fresh = byId.get(p.steamid);
+          return fresh
+            ? { ...fresh, loading: false }
+            : {
                 ...p,
                 loading: false,
-                error: String(error),
-              }
+                error: t
+                  ? "Игрок не найден или профиль недоступен"
+                  : "Player not found or profile is unavailable",
+              };
+        })
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      setPlayers((prev) =>
+        prev.map((p) =>
+          uniqueIds.includes(p.steamid)
+            ? { ...p, loading: false, error: message }
             : p
         )
       );
@@ -827,15 +796,13 @@ function App() {
     setMessage("");
     setSearching(true);
 
-    await fetchPlayer(id);
+    await fetchPlayers([id]);
 
     setSearching(false);
   }
 
   async function refreshAll() {
-    for (const player of players) {
-      await fetchPlayer(player.steamid);
-    }
+    await fetchPlayers(players.map((player) => player.steamid));
   }
 
   useEffect(() => {
@@ -871,7 +838,12 @@ function App() {
     return (
       <div className="auth-screen">
         <div className="auth-card">
-          <div className="auth-logo">R</div>
+          <img
+            className="auth-logo"
+            src="/logo.png"
+            alt=""
+            aria-hidden="true"
+          />
           <h1>RUST TRACK</h1>
           <p className="auth-description">
             {t ? "Проверяем авторизацию..." : "Checking authorization..."}
@@ -897,9 +869,12 @@ function App() {
       <main className="main-content">
         <header className="topbar">
           <div className="brand">
-            <div className="brand-mark" aria-hidden="true">
-              R
-            </div>
+            <img
+              className="brand-mark"
+              src="/logo.png"
+              alt=""
+              aria-hidden="true"
+            />
             <div>
               <div className="brand-name">RUST TRACK</div>
               <div className="brand-version">DESKTOP APPLICATION</div>
@@ -1311,8 +1286,8 @@ function App() {
               <Icon name="info" size={16} className="notice-icon" />
               <span>
                 {t
-                  ? "Данные загружаются через Steam Web API. Обновление каждые 30 секунд. Заметки, группы, история ников и сессии хранятся локально на этом ПК."
-                  : "Data is loaded through Steam Web API. Refresh every 30 seconds. Notes, groups, name history and sessions are stored locally on this PC."}
+                  ? "Данные загружаются через защищённый сервер RUST TRACK. Обновление каждые 30 секунд. Заметки, группы, история ников и сессии хранятся локально на этом ПК."
+                  : "Data is loaded through the secure RUST TRACK server. Refresh every 30 seconds. Notes, groups, name history and sessions are stored locally on this PC."}
               </span>
             </div>
           </section>
@@ -1468,58 +1443,6 @@ function App() {
           </section>
         )}
 
-        {showPremiumModal && (
-          <div
-            className="premium-overlay"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) {
-                setShowPremiumModal(false);
-              }
-            }}
-          >
-            <div
-              className="premium-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="premium-modal-title"
-            >
-              <div className="premium-modal-icon" aria-hidden="true">
-                <Icon name="crown" size={28} />
-              </div>
-              <h2 id="premium-modal-title">
-                {t ? "Требуется Premium" : "Premium required"}
-              </h2>
-              <p>
-                {t
-                  ? "Эта функция доступна только пользователям с подпиской RUST TRACK Premium."
-                  : "This feature is available only to RUST TRACK Premium subscribers."}
-              </p>
-
-              <div className="premium-modal-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => {
-                    setShowPremiumModal(false);
-                    setTab("account");
-                  }}
-                >
-                  {t ? "Перейти в аккаунт" : "Go to account"}
-                </button>
-
-                <button
-                  type="button"
-                  className="premium-close"
-                  onClick={() => setShowPremiumModal(false)}
-                >
-                  <Icon name="close" size={16} />
-                  {t ? "Закрыть" : "Close"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         <footer className="footer">
           <span>RUST TRACK © 2026</span>
           <span>BUILT FOR RUST PLAYERS</span>
@@ -1527,9 +1450,12 @@ function App() {
       </main>
 
       <aside className="sidebar">
-        <div className="sidebar-logo" aria-hidden="true">
-          R
-        </div>
+        <img
+          className="sidebar-logo"
+          src="/logo.png"
+          alt=""
+          aria-hidden="true"
+        />
         <div className="sidebar-divider" />
 
         {navItems.map((item) => (
@@ -1572,7 +1498,7 @@ function App() {
           <Icon name="settings" size={21} />
         </button>
 
-        <div className="sidebar-version">1.0</div>
+        <div className="sidebar-version">0.3</div>
       </aside>
     </div>
   );
