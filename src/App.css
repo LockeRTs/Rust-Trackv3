@@ -46,6 +46,8 @@
   --overlay: rgba(0, 0, 0, 0.68);
   --shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
   --auth-glow: rgba(201, 49, 60, 0.28);
+  --snowflake: rgba(244, 250, 255, 0.88);
+  --snowflake-glow: rgba(176, 216, 255, 0.5);
 }
 
 :root[data-theme="dark"] {
@@ -87,6 +89,8 @@
   --overlay: rgba(0, 0, 0, 0.68);
   --shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
   --auth-glow: rgba(255, 255, 255, 0.1);
+  --snowflake: rgba(244, 250, 255, 0.88);
+  --snowflake-glow: rgba(255, 255, 255, 0.45);
 }
 
 :root[data-theme="light"] {
@@ -128,6 +132,8 @@
   --overlay: rgba(15, 17, 21, 0.45);
   --shadow: 0 20px 60px rgba(15, 23, 42, 0.14);
   --auth-glow: rgba(192, 38, 47, 0.1);
+  --snowflake: rgba(74, 124, 172, 0.62);
+  --snowflake-glow: rgba(74, 124, 172, 0.22);
 }
 
 :root {
@@ -229,19 +235,40 @@ a:focus-visible {
   min-width: 0;
 }
 
-.brand-mark,
-.sidebar-logo {
+.festive-logo {
+  position: relative;
   display: block;
+  flex-shrink: 0;
+}
+
+.festive-logo-img {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
   background: var(--surface);
 }
 
+.festive-logo-hat {
+  position: absolute;
+  top: -30%;
+  right: -22%;
+  width: 62%;
+  height: auto;
+  z-index: 1;
+  pointer-events: none;
+  transform: rotate(4deg);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+
 .brand-mark {
   width: 39px;
   height: 39px;
-  flex-shrink: 0;
+}
+
+.brand-mark .festive-logo-img {
   box-shadow: 0 8px 24px var(--accent-glow);
 }
 
@@ -1133,6 +1160,78 @@ h1 {
   color: var(--text-muted);
 }
 
+.snowflakes-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 18px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.snowflakes-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.snowflakes-toggle-text strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.snowflakes-toggle-text span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.switch-button {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--input-bg);
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.switch-button:hover {
+  border-color: var(--accent-border);
+}
+
+.switch-button .switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition:
+    transform 0.2s ease,
+    background 0.2s ease;
+}
+
+.switch-button.switch-on {
+  background: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.switch-button.switch-on .switch-knob {
+  transform: translateX(20px);
+  background: var(--accent-contrast);
+}
+
 .support-list {
   display: flex;
   flex-direction: column;
@@ -1232,12 +1331,11 @@ h1 {
 .auth-logo {
   width: 52px;
   height: 52px;
-  display: block;
-  object-fit: cover;
   margin-bottom: 27px;
+}
+
+.auth-logo .festive-logo-img {
   border-radius: 13px;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
   box-shadow: 0 10px 30px var(--accent-glow);
 }
 
@@ -1489,6 +1587,9 @@ h1 {
   width: 36px;
   height: 36px;
   margin-bottom: 19px;
+}
+
+.sidebar-logo .festive-logo-img {
   box-shadow: 0 6px 18px var(--accent-glow);
 }
 
@@ -1546,6 +1647,41 @@ h1 {
 }
 
 /* ============================================================
+   New Year snowfall
+   ============================================================ */
+
+.snowfall {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.snowfall-flake {
+  position: absolute;
+  top: -8vh;
+  line-height: 1;
+  color: var(--snowflake);
+  text-shadow: 0 0 7px var(--snowflake-glow);
+  animation-name: snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(var(--snow-rotation, 0deg));
+  }
+  100% {
+    transform: translate3d(var(--snow-drift, 0px), 115vh, 0)
+      rotate(calc(var(--snow-rotation, 0deg) + 360deg));
+  }
+}
+
+/* ============================================================
    Responsive & motion preferences
    ============================================================ */
 
@@ -1587,6 +1723,10 @@ h1 {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .snowfall {
+    display: none;
   }
 }
 

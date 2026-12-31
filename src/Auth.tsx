@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import FestiveLogo from "./FestiveLogo";
 import { supabase } from "./lib/supabase";
 import "./App.css";
 
@@ -81,12 +82,7 @@ export default function Auth({ onAuthenticated }: AuthProps) {
   return (
     <div className="auth-screen">
       <div className="auth-card">
-        <img
-          className="auth-logo"
-          src="/logo.png"
-          alt=""
-          aria-hidden="true"
-        />
+        <FestiveLogo className="auth-logo" />
 
         <div className="eyebrow">RUST TRACK ACCOUNT</div>
         <h1>{mode === "login" ? "С возвращением" : "Создать аккаунт"}</h1>

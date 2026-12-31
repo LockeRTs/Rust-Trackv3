@@ -1,6 +1,8 @@
 import Account from "./Account";
 import AdminPanel from "./Admin";
 import Auth from "./Auth";
+import FestiveLogo from "./FestiveLogo";
+import Snowfall from "./Snowfall";
 import { supabase } from "./lib/supabase";
 import type { Session } from "@supabase/supabase-js";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -11,9 +13,15 @@ import RecyclerPage, { formatDuration } from "./tools/RecyclerPage";
 import CamerasPage from "./tools/CamerasPage";
 import DecayPage from "./tools/DecayPage";
 import BreedingPage from "./tools/BreedingPage";
+import RaidAlarmPage from "./tools/RaidAlarmPage";
+import {
+  RaidAlarmNavDot,
+  RaidAlarmProvider,
+} from "./lib/RaidAlarmContext";
 import "./App.css";
 
 type Tab =
+  | "alarm"
   | "players"
   | "raid"
   | "items"
@@ -458,6 +466,7 @@ function RaidCalculator({
 }
 
 const navItems: { id: Tab; icon: IconName; ru: string; en: string }[] = [
+  { id: "alarm", icon: "siren", ru: "Щит базы", en: "Base Shield" },
   { id: "players", icon: "users", ru: "Игроки", en: "Players" },
   {
     id: "raid",
@@ -484,6 +493,17 @@ const navItems: { id: Tab; icon: IconName; ru: string; en: string }[] = [
 ];
 
 function App() {
+  const [snowflakesEnabled, setSnowflakesEnabled] = useState(
+    () => localStorage.getItem("rust-track-snowflakes") !== "off"
+  );
+
+  useEffect(() => {
+    localStorage.setItem(
+      "rust-track-snowflakes",
+      snowflakesEnabled ? "on" : "off"
+    );
+  }, [snowflakesEnabled]);
+
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("rust-track-theme");
 
@@ -586,7 +606,7 @@ function App() {
     };
   }, []);
 
-  const [tab, setTab] = useState<Tab>("players");
+  const [tab, setTab] = useState<Tab>("alarm");
   const [language, setLanguage] = useState<"ru" | "en">(() =>
     localStorage.getItem("rust-track-language") === "en" ? "en" : "ru"
   );
@@ -867,45 +887,46 @@ function App() {
 
   if (authLoading) {
     return (
-      <div className="auth-screen">
-        <div className="auth-card">
-          <img
-            className="auth-logo"
-            src="/logo.png"
-            alt=""
-            aria-hidden="true"
-          />
-          <h1>RUST TRACK</h1>
-          <p className="auth-description">
-            {t ? "Проверяем авторизацию..." : "Checking authorization..."}
-          </p>
+      <>
+        <Snowfall enabled={snowflakesEnabled} />
+        <div className="auth-screen">
+          <div className="auth-card">
+            <FestiveLogo className="auth-logo" />
+            <h1>RUST TRACK</h1>
+            <p className="auth-description">
+              {t ? "Проверяем авторизацию..." : "Checking authorization..."}
+            </p>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   if (!session) {
     return (
-      <Auth
-        onAuthenticated={async () => {
-          const { data } = await supabase.auth.getSession();
-          setSession(data.session);
-        }}
-      />
+      <>
+        <Snowfall enabled={snowflakesEnabled} />
+        <Auth
+          onAuthenticated={async () => {
+            const { data } = await supabase.auth.getSession();
+            setSession(data.session);
+          }}
+        />
+      </>
     );
   }
 
   return (
-    <div className="app-shell">
-      <main className="main-content">
+    <RaidAlarmProvider
+      language={language}
+      onOpenShield={() => setTab("alarm")}
+    >
+      <Snowfall enabled={snowflakesEnabled} />
+      <div className="app-shell">
+        <main className="main-content">
         <header className="topbar">
           <div className="brand">
-            <img
-              className="brand-mark"
-              src="/logo.png"
-              alt=""
-              aria-hidden="true"
-            />
+            <FestiveLogo className="brand-mark" />
             <div>
               <div className="brand-name">RUST TRACK</div>
               <div className="brand-version">DESKTOP APPLICATION</div>
@@ -941,6 +962,10 @@ function App() {
               <span>{t ? "Проверка доступа..." : "Checking access..."}</span>
             </div>
           </section>
+        )}
+
+        {accessReady && tab === "alarm" && (
+          <RaidAlarmPage language={language} />
         )}
 
         {accessReady && tab === "players" && (
@@ -1457,6 +1482,48 @@ function App() {
               </div>
             </div>
 
+            <div className="panel settings-block">
+              <div className="settings-block-heading">
+                <Icon name="snowflake" size={18} />
+                <h2>{t ? "Новогодние снежинки" : "New Year snowflakes"}</h2>
+              </div>
+              <p>
+                {t
+                  ? "Падающие снежинки украшают интерфейс приложения. Настройка сохраняется автоматически."
+                  : "Falling snowflakes decorate the app interface. Your choice is saved automatically."}
+              </p>
+
+              <div className="snowflakes-toggle-row">
+                <div className="snowflakes-toggle-text">
+                  <strong>{t ? "Падающие снежинки" : "Falling snowflakes"}</strong>
+                  <span>
+                    {snowflakesEnabled
+                      ? t
+                        ? "Включены"
+                        : "On"
+                      : t
+                        ? "Выключены"
+                        : "Off"}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={snowflakesEnabled}
+                  aria-label={
+                    t ? "Показывать снежинки" : "Show snowflakes"
+                  }
+                  className={`switch-button ${
+                    snowflakesEnabled ? "switch-on" : ""
+                  }`}
+                  onClick={() => setSnowflakesEnabled((value) => !value)}
+                >
+                  <span className="switch-knob" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
             <div className="panel settings-block support-block">
               <div className="settings-block-heading">
                 <Icon name="heart" size={18} />
@@ -1524,7 +1591,7 @@ function App() {
 
             <div className="panel settings-panel">
               <h2>RUST TRACK</h2>
-              <p>Desktop Application · Version 0.3.1</p>
+              <p>Desktop Application · Version 0.4.0</p>
 
               <div className="settings-line">
                 <span>{t ? "Тема оформления" : "Appearance"}</span>
@@ -1534,6 +1601,19 @@ function App() {
               <div className="settings-line">
                 <span>{t ? "Язык интерфейса" : "Interface language"}</span>
                 <strong>{language === "ru" ? "Русский" : "English"}</strong>
+              </div>
+
+              <div className="settings-line">
+                <span>{t ? "Снежинки" : "Snowflakes"}</span>
+                <strong>
+                  {snowflakesEnabled
+                    ? t
+                      ? "Включены"
+                      : "On"
+                    : t
+                      ? "Выключены"
+                      : "Off"}
+                </strong>
               </div>
             </div>
           </section>
@@ -1546,12 +1626,7 @@ function App() {
       </main>
 
       <aside className="sidebar">
-        <img
-          className="sidebar-logo"
-          src="/logo.png"
-          alt=""
-          aria-hidden="true"
-        />
+        <FestiveLogo className="sidebar-logo" />
         <div className="sidebar-divider" />
 
         {navItems.map((item) => (
@@ -1565,6 +1640,7 @@ function App() {
             aria-current={tab === item.id ? "page" : undefined}
           >
             <Icon name={item.icon} size={21} />
+            {item.id === "alarm" && <RaidAlarmNavDot />}
           </button>
         ))}
 
@@ -1594,9 +1670,10 @@ function App() {
           <Icon name="settings" size={21} />
         </button>
 
-        <div className="sidebar-version">0.3.1</div>
-      </aside>
-    </div>
+          <div className="sidebar-version">0.4.0</div>
+        </aside>
+      </div>
+    </RaidAlarmProvider>
   );
 }
 
