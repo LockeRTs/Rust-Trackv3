@@ -1,12 +1,16 @@
 type FestiveLogoProps = {
   className?: string;
+  festive?: boolean;
 };
 
 /**
  * Логотип приложения с новогодней шапкой Санты.
  * Размер и отступы задаются классом-обёрткой (.brand-mark, .sidebar-logo, .auth-logo).
  */
-export default function FestiveLogo({ className = "" }: FestiveLogoProps) {
+export default function FestiveLogo({
+  className = "",
+  festive = true,
+}: FestiveLogoProps) {
   return (
     <span className={`festive-logo ${className}`.trim()}>
       <img
@@ -15,6 +19,7 @@ export default function FestiveLogo({ className = "" }: FestiveLogoProps) {
         alt=""
         aria-hidden="true"
       />
+      {festive && (
       <svg
         className="festive-logo-hat"
         viewBox="0 0 64 64"
@@ -48,6 +53,7 @@ export default function FestiveLogo({ className = "" }: FestiveLogoProps) {
           strokeWidth="1"
         />
       </svg>
+      )}
     </span>
   );
 }

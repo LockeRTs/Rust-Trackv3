@@ -70,6 +70,16 @@ type RaidLanguage = "ru" | "en";
 
 const SUPPORT_CARD = "2204 1201 2208 4748";
 const SUPPORT_CARD_DIGITS = SUPPORT_CARD.replace(/\s+/g, "");
+const TELEGRAM_URL = "https://t.me/rusttrack";
+
+async function openExternalLink(url: string) {
+  try {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
 
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
@@ -493,16 +503,16 @@ const navItems: { id: Tab; icon: IconName; ru: string; en: string }[] = [
 ];
 
 function App() {
-  const [snowflakesEnabled, setSnowflakesEnabled] = useState(
-    () => localStorage.getItem("rust-track-snowflakes") !== "off"
+  const [newYearMode, setNewYearMode] = useState(
+    () => localStorage.getItem("rust-track-new-year-mode") !== "off"
   );
 
   useEffect(() => {
     localStorage.setItem(
-      "rust-track-snowflakes",
-      snowflakesEnabled ? "on" : "off"
+      "rust-track-new-year-mode",
+      newYearMode ? "on" : "off"
     );
-  }, [snowflakesEnabled]);
+  }, [newYearMode]);
 
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("rust-track-theme");
@@ -888,10 +898,10 @@ function App() {
   if (authLoading) {
     return (
       <>
-        <Snowfall enabled={snowflakesEnabled} />
+        <Snowfall enabled={newYearMode} />
         <div className="auth-screen">
           <div className="auth-card">
-            <FestiveLogo className="auth-logo" />
+            <FestiveLogo className="auth-logo" festive={newYearMode} />
             <h1>RUST TRACK</h1>
             <p className="auth-description">
               {t ? "Проверяем авторизацию..." : "Checking authorization..."}
@@ -905,8 +915,9 @@ function App() {
   if (!session) {
     return (
       <>
-        <Snowfall enabled={snowflakesEnabled} />
+        <Snowfall enabled={newYearMode} />
         <Auth
+          festive={newYearMode}
           onAuthenticated={async () => {
             const { data } = await supabase.auth.getSession();
             setSession(data.session);
@@ -921,12 +932,12 @@ function App() {
       language={language}
       onOpenShield={() => setTab("alarm")}
     >
-      <Snowfall enabled={snowflakesEnabled} />
+      <Snowfall enabled={newYearMode} />
       <div className="app-shell">
         <main className="main-content">
         <header className="topbar">
           <div className="brand">
-            <FestiveLogo className="brand-mark" />
+            <FestiveLogo className="brand-mark" festive={newYearMode} />
             <div>
               <div className="brand-name">RUST TRACK</div>
               <div className="brand-version">DESKTOP APPLICATION</div>
@@ -938,20 +949,6 @@ function App() {
               <span className="status-dot" aria-hidden="true" />
               <span className="system-status-email">{session.user.email}</span>
             </div>
-
-            <button
-              type="button"
-              className="logout-button"
-              onClick={async () => {
-                const { error } = await supabase.auth.signOut();
-                if (error) {
-                  alert(error.message);
-                }
-              }}
-            >
-              <Icon name="logout" size={16} />
-              {t ? "Выйти" : "Sign out"}
-            </button>
           </div>
         </header>
 
@@ -1351,7 +1348,7 @@ function App() {
 
         {accessReady && tab === "account" && session?.user && (
           <Account
-            userId={session.user.id}
+            user={session.user}
             onOpenAdmin={() => setTab("admin")}
           />
         )}
@@ -1485,24 +1482,24 @@ function App() {
             <div className="panel settings-block">
               <div className="settings-block-heading">
                 <Icon name="snowflake" size={18} />
-                <h2>{t ? "Новогодние снежинки" : "New Year snowflakes"}</h2>
+                <h2>{t ? "Новогодний режим" : "New Year mode"}</h2>
               </div>
               <p>
                 {t
-                  ? "Падающие снежинки украшают интерфейс приложения. Настройка сохраняется автоматически."
-                  : "Falling snowflakes decorate the app interface. Your choice is saved automatically."}
+                  ? "Новогодняя шапка на логотипе и падающие снежинки. Режим включён по умолчанию и сохраняется автоматически."
+                  : "Festive logo hat and falling snowflakes. Enabled by default and saved automatically."}
               </p>
 
               <div className="snowflakes-toggle-row">
                 <div className="snowflakes-toggle-text">
-                  <strong>{t ? "Падающие снежинки" : "Falling snowflakes"}</strong>
+                  <strong>{t ? "Новогодний режим" : "New Year mode"}</strong>
                   <span>
-                    {snowflakesEnabled
+                    {newYearMode
                       ? t
-                        ? "Включены"
+                        ? "Включён"
                         : "On"
                       : t
-                        ? "Выключены"
+                        ? "Выключен"
                         : "Off"}
                   </span>
                 </div>
@@ -1510,17 +1507,50 @@ function App() {
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={snowflakesEnabled}
+                  aria-checked={newYearMode}
                   aria-label={
-                    t ? "Показывать снежинки" : "Show snowflakes"
+                    t ? "Включить новогодний режим" : "Toggle New Year mode"
                   }
                   className={`switch-button ${
-                    snowflakesEnabled ? "switch-on" : ""
+                    newYearMode ? "switch-on" : ""
                   }`}
-                  onClick={() => setSnowflakesEnabled((value) => !value)}
+                  onClick={() => setNewYearMode((value) => !value)}
                 >
                   <span className="switch-knob" aria-hidden="true" />
                 </button>
+              </div>
+            </div>
+
+            <div className="panel settings-block">
+              <div className="settings-block-heading">
+                <Icon name="send" size={18} />
+                <h2>{t ? "Telegram-канал" : "Telegram channel"}</h2>
+              </div>
+              <p>
+                {t
+                  ? "Новости проекта, обновления и анонсы — в официальном Telegram-канале RUST TRACK."
+                  : "Project news, updates and announcements are in the official RUST TRACK Telegram channel."}
+              </p>
+
+              <div className="telegram-link-row">
+                <div className="support-info">
+                  <span className="support-label">Telegram</span>
+                  <strong className="support-value">@rusttrack</strong>
+                </div>
+
+                <a
+                  className="primary-button telegram-link-button"
+                  href={TELEGRAM_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    void openExternalLink(TELEGRAM_URL);
+                  }}
+                >
+                  <Icon name="send" size={15} />
+                  {t ? "Открыть канал" : "Open channel"}
+                </a>
               </div>
             </div>
 
@@ -1591,7 +1621,7 @@ function App() {
 
             <div className="panel settings-panel">
               <h2>RUST TRACK</h2>
-              <p>Desktop Application · Version 0.4.0</p>
+              <p>Desktop Application · Version 0.4.1</p>
 
               <div className="settings-line">
                 <span>{t ? "Тема оформления" : "Appearance"}</span>
@@ -1604,14 +1634,14 @@ function App() {
               </div>
 
               <div className="settings-line">
-                <span>{t ? "Снежинки" : "Snowflakes"}</span>
+                <span>{t ? "Новогодний режим" : "New Year mode"}</span>
                 <strong>
-                  {snowflakesEnabled
+                  {newYearMode
                     ? t
-                      ? "Включены"
+                      ? "Включён"
                       : "On"
                     : t
-                      ? "Выключены"
+                      ? "Выключен"
                       : "Off"}
                 </strong>
               </div>
@@ -1626,7 +1656,7 @@ function App() {
       </main>
 
       <aside className="sidebar">
-        <FestiveLogo className="sidebar-logo" />
+        <FestiveLogo className="sidebar-logo" festive={newYearMode} />
         <div className="sidebar-divider" />
 
         {navItems.map((item) => (
@@ -1670,7 +1700,7 @@ function App() {
           <Icon name="settings" size={21} />
         </button>
 
-          <div className="sidebar-version">0.4.0</div>
+          <div className="sidebar-version">0.4.1</div>
         </aside>
       </div>
     </RaidAlarmProvider>

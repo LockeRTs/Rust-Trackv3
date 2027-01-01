@@ -6,9 +6,10 @@ import "./App.css";
 
 type AuthProps = {
   onAuthenticated: () => void;
+  festive?: boolean;
 };
 
-export default function Auth({ onAuthenticated }: AuthProps) {
+export default function Auth({ onAuthenticated, festive = true }: AuthProps) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -82,7 +83,7 @@ export default function Auth({ onAuthenticated }: AuthProps) {
   return (
     <div className="auth-screen">
       <div className="auth-card">
-        <FestiveLogo className="auth-logo" />
+        <FestiveLogo className="auth-logo" festive={festive} />
 
         <div className="eyebrow">RUST TRACK ACCOUNT</div>
         <h1>{mode === "login" ? "С возвращением" : "Создать аккаунт"}</h1>

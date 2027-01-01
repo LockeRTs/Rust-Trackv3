@@ -358,10 +358,15 @@ a:focus-visible {
     color 0.2s ease;
 }
 
-.logout-button:hover {
+.logout-button:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--text);
+}
+
+.logout-button:disabled {
+  opacity: 0.6;
+  cursor: wait;
 }
 
 .page {
@@ -1281,6 +1286,23 @@ h1 {
   flex-shrink: 0;
 }
 
+.telegram-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.telegram-link-button {
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
 .settings-panel {
   margin-bottom: 16px;
 }
@@ -1492,26 +1514,74 @@ h1 {
   letter-spacing: 1px;
 }
 
-.account-status {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 24px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  color: var(--text-muted);
-  font-size: 12px;
+.account-error {
+  margin-top: 18px;
+  margin-bottom: 0;
 }
 
-.account-status strong {
+.account-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.account-detail {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.account-detail:last-child {
+  grid-column: 1 / -1;
+}
+
+.account-detail-icon {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 800;
+}
+
+.account-detail-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.account-detail-text span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.account-detail-text strong {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.account-detail-text strong.mono {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .account-note {
-  margin-top: 12px;
+  margin-top: 16px;
   color: var(--text-muted);
   font-size: 11px;
   line-height: 1.5;
@@ -2018,9 +2088,16 @@ h1 {
 
 .account-actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin-top: 18px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
+}
+
+.account-logout {
+  height: 42px;
+  padding: 0 17px;
 }
 
 @media (max-width: 980px) {
@@ -2037,6 +2114,14 @@ h1 {
   .admin-user-card {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .account-details {
+    grid-template-columns: 1fr;
+  }
+
+  .telegram-link-row {
+    flex-wrap: wrap;
   }
 }
 
