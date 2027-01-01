@@ -14,6 +14,7 @@ import CamerasPage from "./tools/CamerasPage";
 import DecayPage from "./tools/DecayPage";
 import BreedingPage from "./tools/BreedingPage";
 import RaidAlarmPage from "./tools/RaidAlarmPage";
+import QuestionsPage from "./QuestionsPage";
 import {
   RaidAlarmNavDot,
   RaidAlarmProvider,
@@ -30,6 +31,7 @@ type Tab =
   | "decay"
   | "breeding"
   | "account"
+  | "questions"
   | "settings"
   | "admin";
 type Theme = "default" | "dark" | "light";
@@ -68,9 +70,41 @@ const themeOptions: ThemeOption[] = [
 
 type RaidLanguage = "ru" | "en";
 
+const APP_VERSION = "0.5.0";
+const GITHUB_REPO = "LockeRTs/Rust-Trackv3";
+const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 const SUPPORT_CARD = "2204 1201 2208 4748";
 const SUPPORT_CARD_DIGITS = SUPPORT_CARD.replace(/\s+/g, "");
 const TELEGRAM_URL = "https://t.me/rusttrack";
+
+type UpdateInfo = {
+  version: string;
+  url: string;
+};
+
+function versionParts(value: string) {
+  return value
+    .replace(/^v/i, "")
+    .split(/[^0-9]+/)
+    .filter(Boolean)
+    .map((part) => Number.parseInt(part, 10) || 0);
+}
+
+function isNewerVersion(latest: string, current: string) {
+  const latestParts = versionParts(latest);
+  const currentParts = versionParts(current);
+  const length = Math.max(latestParts.length, currentParts.length);
+
+  for (let index = 0; index < length; index += 1) {
+    const left = latestParts[index] ?? 0;
+    const right = currentParts[index] ?? 0;
+
+    if (left > right) return true;
+    if (left < right) return false;
+  }
+
+  return false;
+}
 
 async function openExternalLink(url: string) {
   try {
@@ -513,6 +547,58 @@ function App() {
       newYearMode ? "on" : "off"
     );
   }, [newYearMode]);
+
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function checkForUpdate() {
+      try {
+        const response = await fetch(
+          `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`,
+          { headers: { Accept: "application/vnd.github+json" } }
+        );
+
+        if (!response.ok) return;
+
+        const data = (await response.json()) as {
+          tag_name?: string;
+          html_url?: string;
+        };
+        const latest = String(data.tag_name ?? "").trim();
+
+        if (!latest) return;
+
+        const version = latest.replace(/^v/i, "");
+
+        if (!active) return;
+
+        if (isNewerVersion(version, APP_VERSION)) {
+          setUpdateInfo({
+            version,
+            url: data.html_url || GITHUB_RELEASES_URL,
+          });
+        } else {
+          setUpdateInfo(null);
+        }
+      } catch {
+        // Нет сети или GitHub недоступен — молча пропускаем проверку.
+      }
+    }
+
+    void checkForUpdate();
+
+    const timer = window.setInterval(
+      () => void checkForUpdate(),
+      6 * 60 * 60 * 1000
+    );
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
 
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem("rust-track-theme");
@@ -1352,6 +1438,9 @@ function App() {
             onOpenAdmin={() => setTab("admin")}
           />
         )}
+        {accessReady && tab === "questions" && (
+          <QuestionsPage user={session.user} language={language} />
+        )}
         {accessReady && tab === "admin" && isAdmin && (
           <AdminPanel userId={session.user.id} />
         )}
@@ -1621,7 +1710,7 @@ function App() {
 
             <div className="panel settings-panel">
               <h2>RUST TRACK</h2>
-              <p>Desktop Application · Version 0.4.1</p>
+              <p>Desktop Application · Version {APP_VERSION}</p>
 
               <div className="settings-line">
                 <span>{t ? "Тема оформления" : "Appearance"}</span>
@@ -1691,6 +1780,17 @@ function App() {
 
         <button
           type="button"
+          className={`nav-button ${tab === "questions" ? "active" : ""}`}
+          onClick={() => openTab("questions")}
+          title={t ? "Задать вопрос" : "Ask a question"}
+          aria-label={t ? "Задать вопрос" : "Ask a question"}
+          aria-current={tab === "questions" ? "page" : undefined}
+        >
+          <Icon name="message" size={21} />
+        </button>
+
+        <button
+          type="button"
           className={`nav-button ${tab === "settings" ? "active" : ""}`}
           onClick={() => setTab("settings")}
           title={t ? "Настройки" : "Settings"}
@@ -1700,8 +1800,34 @@ function App() {
           <Icon name="settings" size={21} />
         </button>
 
-          <div className="sidebar-version">0.4.1</div>
+          <div className="sidebar-version">{APP_VERSION}</div>
         </aside>
+
+        {updateInfo && (
+          <a
+            className="update-banner"
+            href={updateInfo.url}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(event) => {
+              event.preventDefault();
+              void openExternalLink(updateInfo.url);
+            }}
+          >
+            <span className="update-banner-icon" aria-hidden="true">
+              <Icon name="refresh" size={18} />
+            </span>
+            <span className="update-banner-text">
+              <strong>{t ? "Обновите клиент" : "Update available"}</strong>
+              <span>
+                {t
+                  ? `Доступна версия ${updateInfo.version}`
+                  : `Version ${updateInfo.version} is available`}
+              </span>
+            </span>
+            <Icon name="send" size={15} className="update-banner-arrow" />
+          </a>
+        )}
       </div>
     </RaidAlarmProvider>
   );

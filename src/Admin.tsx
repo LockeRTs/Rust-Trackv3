@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import AdminQuestions from "./AdminQuestions";
 import { supabase } from "./lib/supabase";
 import { Icon } from "./icons";
 
@@ -11,6 +12,7 @@ type AdminProfile = {
 };
 
 type Filter = "all" | "users" | "admins";
+type AdminTab = "users" | "questions";
 
 type AdminPanelProps = {
   userId: string;
@@ -45,6 +47,7 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [adminTab, setAdminTab] = useState<AdminTab>("users");
 
   async function loadUsers(query: string, silent = false) {
     if (silent) {
@@ -159,6 +162,40 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
         </div>
       ) : (
         <>
+          <div
+            className="admin-tabs"
+            role="tablist"
+            aria-label="Разделы админ-панели"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={adminTab === "users"}
+              className={`admin-tab ${
+                adminTab === "users" ? "admin-tab-active" : ""
+              }`}
+              onClick={() => setAdminTab("users")}
+            >
+              <Icon name="users" size={16} />
+              Пользователи
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={adminTab === "questions"}
+              className={`admin-tab ${
+                adminTab === "questions" ? "admin-tab-active" : ""
+              }`}
+              onClick={() => setAdminTab("questions")}
+            >
+              <Icon name="message" size={16} />
+              Ответить на вопрос
+            </button>
+          </div>
+
+          {adminTab === "users" ? (
+            <>
           <div className="admin-stats">
             <div className="stat-card">
               <span className="stat-icon" aria-hidden="true">
@@ -327,6 +364,10 @@ export default function AdminPanel({ userId }: AdminPanelProps) {
                 );
               })}
             </div>
+          )}
+            </>
+          ) : (
+            <AdminQuestions userId={userId} />
           )}
         </>
       )}
