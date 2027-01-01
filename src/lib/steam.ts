@@ -7,6 +7,10 @@ export type SteamPlayer = {
   profileurl: string;
   personastate: number;
   gameextrainfo?: string;
+  /** Unix-время (сек) последнего входа в Steam, если Steam его вернул. */
+  lastlogon?: number;
+  /** Unix-время (сек) последнего выхода из сети Steam, если Steam его вернул. */
+  lastlogoff?: number;
 };
 
 const CHUNK_SIZE = 100;

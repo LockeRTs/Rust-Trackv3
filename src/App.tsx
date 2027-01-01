@@ -70,7 +70,7 @@ const themeOptions: ThemeOption[] = [
 
 type RaidLanguage = "ru" | "en";
 
-const APP_VERSION = "0.5.0";
+const APP_VERSION = "0.6.0";
 const GITHUB_REPO = "LockeRTs/Rust-Trackv3";
 const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 const SUPPORT_CARD = "2204 1201 2208 4748";
@@ -161,6 +161,13 @@ type PlayerMeta = {
   activeSince?: number;
   sessions?: PlayerSession[];
   lastSeen?: number;
+  /** Наблюдаемый трекером последний вход в сеть. */
+  lastJoin?: number;
+  /** Наблюдаемый трекером последний выход из сети. */
+  lastLeave?: number;
+  /** Время последнего входа/выхода по данным Steam API (мс). */
+  lastLogon?: number;
+  lastLogoff?: number;
 };
 
 type PlayerMetaMap = Record<string, PlayerMeta>;
@@ -173,6 +180,121 @@ function loadPlayerMeta(): PlayerMetaMap {
   } catch {
     return {};
   }
+}
+
+function loadCustomGroups(): string[] {
+  try {
+    const saved = localStorage.getItem("rust-track-player-groups");
+    const parsed = saved ? JSON.parse(saved) : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+type PlayerPresence = "online" | "offline" | "loading" | "error";
+
+function playerPresence(player: Player): PlayerPresence {
+  if (player.loading) return "loading";
+  if (player.error) return "error";
+  return player.personastate !== 0 ? "online" : "offline";
+}
+
+function lastJoinAt(meta: PlayerMeta | undefined): number | undefined {
+  if (!meta) return undefined;
+  if (meta.lastLogon) return meta.lastLogon;
+  if (meta.online && meta.activeSince) return meta.activeSince;
+  if (meta.lastJoin) return meta.lastJoin;
+  const lastSession = meta.sessions?.[meta.sessions.length - 1];
+  return lastSession?.start;
+}
+
+function lastLeaveAt(meta: PlayerMeta | undefined): number | undefined {
+  if (!meta) return undefined;
+  if (meta.lastLogoff) return meta.lastLogoff;
+  if (meta.lastLeave) return meta.lastLeave;
+  const lastSession = meta.sessions?.[meta.sessions.length - 1];
+  return lastSession?.end;
+}
+
+function formatRelativeTime(
+  timestamp: number,
+  language: RaidLanguage,
+  now = Date.now()
+): string {
+  const t = language === "ru";
+  const diff = Math.max(0, now - timestamp);
+  const minutes = Math.floor(diff / 60000);
+  const nowDate = new Date(now);
+  const startOfDay = new Date(
+    nowDate.getFullYear(),
+    nowDate.getMonth(),
+    nowDate.getDate()
+  ).getTime();
+
+  if (timestamp >= startOfDay) {
+    if (minutes < 1) return t ? "только что" : "just now";
+    if (minutes < 60) {
+      return t ? `${minutes} мин назад` : `${minutes} min ago`;
+    }
+    const hours = Math.floor(minutes / 60);
+    const restMinutes = minutes % 60;
+    if (t) {
+      return restMinutes > 0
+        ? `${hours} ч ${restMinutes} мин назад`
+        : `${hours} ч назад`;
+    }
+    return restMinutes > 0
+      ? `${hours} h ${restMinutes} min ago`
+      : `${hours} h ago`;
+  }
+
+  const date = new Date(timestamp);
+  const time = date.toLocaleTimeString(t ? "ru-RU" : "en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  if (timestamp >= startOfDay - 24 * 60 * 60 * 1000) {
+    return t ? `вчера в ${time}` : `yesterday at ${time}`;
+  }
+
+  const dateLabel = date.toLocaleDateString(t ? "ru-RU" : "en-US", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(date.getFullYear() !== nowDate.getFullYear()
+      ? { year: "numeric" }
+      : {}),
+  });
+
+  return t ? `${dateLabel} в ${time}` : `${dateLabel} at ${time}`;
+}
+
+function formatOnlineSpan(
+  timestamp: number,
+  language: RaidLanguage,
+  now = Date.now()
+): string {
+  const t = language === "ru";
+  const minutes = Math.floor(Math.max(0, now - timestamp) / 60000);
+  if (minutes < 1) return t ? "меньше минуты" : "under a minute";
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) {
+    const restHours = hours % 24;
+    return t
+      ? `${days} дн${restHours ? ` ${restHours} ч` : ""}`
+      : `${days}d${restHours ? ` ${restHours}h` : ""}`;
+  }
+  if (hours > 0) {
+    const restMinutes = minutes % 60;
+    return t
+      ? `${hours} ч${restMinutes ? ` ${restMinutes} мин` : ""}`
+      : `${hours} h${restMinutes ? ` ${restMinutes} min` : ""}`;
+  }
+  return t ? `${minutes} мин` : `${minutes} min`;
 }
 
 type RaidTarget = {
@@ -733,10 +855,38 @@ function App() {
   const [draftGroup, setDraftGroup] = useState("");
   const [openHistory, setOpenHistory] = useState<Record<string, boolean>>({});
 
+  // Состояние страницы трекера игроков.
+  const [playersFilter, setPlayersFilter] = useState<
+    "all" | "online" | "offline"
+  >("all");
+  const [playersSort, setPlayersSort] = useState<
+    "status" | "recent" | "name"
+  >("status");
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({});
+  const [customGroups, setCustomGroups] = useState<string[]>(loadCustomGroups);
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [groupPanelOpen, setGroupPanelOpen] = useState(false);
+  const [draftNewGroup, setDraftNewGroup] = useState("");
+  const [clock, setClock] = useState(() => Date.now());
+
   useEffect(() => {
     playerMetaRef.current = playerMeta;
     localStorage.setItem("rust-track-player-meta", JSON.stringify(playerMeta));
   }, [playerMeta]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      "rust-track-player-groups",
+      JSON.stringify(customGroups)
+    );
+  }, [customGroups]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     playersRef.current = players;
@@ -755,8 +905,8 @@ function App() {
     setPlayerMeta(next);
   }
 
-  // Фиксируем историю ников, сессии онлайна и время последней активности.
-  function observePlayer(data: SteamPlayer) {
+  // Фиксируем историю ников, сессии онлайна, последний заход и выход.
+  function observePlayer(data: SteamPlayer, knownName?: string) {
     const now = Date.now();
     updatePlayerMeta(data.steamid, (prev) => {
       const meta: PlayerMeta = { ...prev };
@@ -770,8 +920,21 @@ function App() {
         now - meta.lastSeen > 10 * 60 * 1000
       ) {
         sessions.push({ start: meta.activeSince, end: meta.lastSeen });
+        meta.lastLeave = meta.lastSeen;
         meta.activeSince = undefined;
         meta.online = false;
+      }
+
+      // Если раньше ник не сохранялся, берём имя из уже закреплённого профиля,
+      // чтобы поймать смену ника и у старых пользователей.
+      if (
+        !meta.lastName &&
+        knownName &&
+        knownName !== data.steamid &&
+        !/^\d{17}$/.test(knownName) &&
+        knownName !== data.personaname
+      ) {
+        meta.lastName = knownName;
       }
 
       if (meta.lastName && meta.lastName !== data.personaname) {
@@ -781,13 +944,22 @@ function App() {
       }
       meta.lastName = data.personaname;
 
+      if (typeof data.lastlogon === "number" && data.lastlogon > 0) {
+        meta.lastLogon = Math.max(meta.lastLogon ?? 0, data.lastlogon * 1000);
+      }
+      if (typeof data.lastlogoff === "number" && data.lastlogoff > 0) {
+        meta.lastLogoff = Math.max(meta.lastLogoff ?? 0, data.lastlogoff * 1000);
+      }
+
       const online = data.personastate !== 0;
       if (!meta.online && online) {
         meta.activeSince = now;
+        meta.lastJoin = now;
       } else if (meta.online && !online) {
         if (meta.activeSince) {
           sessions.push({ start: meta.activeSince, end: now });
         }
+        meta.lastLeave = now;
         meta.activeSince = undefined;
       }
       meta.online = online;
@@ -877,8 +1049,13 @@ function App() {
     try {
       const data = await fetchSteamPlayers(uniqueIds);
       const byId = new Map(data.map((item) => [item.steamid, item]));
+      const previousNames = new Map(
+        playersRef.current.map((player) => [player.steamid, player.personaname])
+      );
 
-      data.forEach((item) => observePlayer(item));
+      data.forEach((item) =>
+        observePlayer(item, previousNames.get(item.steamid))
+      );
 
       setPlayers((prev) =>
         prev.map((p) => {
@@ -946,6 +1123,22 @@ function App() {
     await fetchPlayers([id]);
 
     setSearching(false);
+    setAddPanelOpen(false);
+  }
+
+  function addCustomGroup() {
+    const name = draftNewGroup.trim();
+    if (!name) return;
+    setCustomGroups((prev) =>
+      prev.includes(name) ? prev : [...prev, name].sort((a, b) => a.localeCompare(b))
+    );
+    setDraftNewGroup("");
+    setGroupPanelOpen(false);
+    setCollapsedGroups((prev) => ({ ...prev, __groups__: false }));
+  }
+
+  function toggleGroupSection(key: string) {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   }
 
   async function refreshAll() {
@@ -967,19 +1160,398 @@ function App() {
     setPlayers((prev) => prev.filter((p) => p.steamid !== id));
   }
 
-  function getStatus(state: number) {
-    const statuses: Record<number, { ru: string; en: string }> = {
-      0: { ru: "НЕ В СЕТИ", en: "OFFLINE" },
-      1: { ru: "В СЕТИ", en: "ONLINE" },
-      2: { ru: "ЗАНЯТ", en: "BUSY" },
-      3: { ru: "ОТОШЁЛ", en: "AWAY" },
-      4: { ru: "СПИТ", en: "SNOOZE" },
-      5: { ru: "ИЩЕТ ОБМЕН", en: "LOOKING TO TRADE" },
-      6: { ru: "ИЩЕТ ИГРУ", en: "LOOKING TO PLAY" },
+  const now = clock;
+
+  const presenceCounts = players.reduce(
+    (counts, player) => {
+      const presence = playerPresence(player);
+      if (presence === "online") counts.online += 1;
+      if (presence === "offline") counts.offline += 1;
+      return counts;
+    },
+    { online: 0, offline: 0 }
+  );
+
+  const presenceRank = (player: Player) => {
+    const presence = playerPresence(player);
+    if (presence === "online") return 0;
+    if (presence === "loading" || presence === "error") return 1;
+    return 2;
+  };
+
+  const activityTime = (player: Player) => {
+    const meta = playerMeta[player.steamid];
+    return Math.max(
+      lastJoinAt(meta) ?? 0,
+      lastLeaveAt(meta) ?? 0,
+      meta?.activeSince ?? 0
+    );
+  };
+
+  const sortedPlayers = [...players].sort((left, right) => {
+    if (playersSort === "name") {
+      return left.personaname.localeCompare(right.personaname, language);
+    }
+    if (playersSort === "recent") {
+      return (
+        activityTime(right) - activityTime(left) ||
+        left.personaname.localeCompare(right.personaname, language)
+      );
+    }
+    return (
+      presenceRank(left) - presenceRank(right) ||
+      activityTime(right) - activityTime(left) ||
+      left.personaname.localeCompare(right.personaname, language)
+    );
+  });
+
+  const visiblePlayers = sortedPlayers.filter((player) => {
+    if (playersFilter === "all") return true;
+    return playerPresence(player) === playersFilter;
+  });
+
+  const allGroupNames = Array.from(
+    new Set([
+      ...customGroups,
+      ...players
+        .map((player) => playerMeta[player.steamid]?.group?.trim() ?? "")
+        .filter((group): group is string => group.length > 0),
+    ])
+  ).sort((left, right) => left.localeCompare(right, language));
+
+  const ungroupedPlayers = visiblePlayers.filter(
+    (player) => !playerMeta[player.steamid]?.group?.trim()
+  );
+  const groupedPlayers = visiblePlayers.filter(
+    (player) => !!playerMeta[player.steamid]?.group?.trim()
+  );
+
+  const renderPlayerRow = (player: Player) => {
+    const meta = playerMeta[player.steamid];
+    const presence = playerPresence(player);
+    const editing = editingPlayerId === player.steamid;
+    const historyShown = !!openHistory[player.steamid];
+    const detailsOpen = historyShown || editing;
+    const sessions = playerSessions(meta);
+    const totalOnline = sessions.reduce(
+      (sum, session) => sum + (session.end - session.start),
+      0
+    );
+    const previousNames = meta?.previousNames ?? [];
+    const previousName = previousNames[previousNames.length - 1];
+    const joinAt = lastJoinAt(meta);
+    const leaveAt = lastLeaveAt(meta);
+    const onlineSince = meta?.activeSince ?? meta?.lastJoin ?? joinAt;
+
+    let pillClass = "ptr-pill-offline";
+    let pillLabel = t ? "Не в сети" : "Offline";
+    let timeLabel = leaveAt
+      ? t
+        ? `вышел ${formatRelativeTime(leaveAt, language, now)}`
+        : `left ${formatRelativeTime(leaveAt, language, now)}`
+      : "";
+
+    if (presence === "loading") {
+      pillClass = "ptr-pill-unknown";
+      pillLabel = t ? "Статус уточняется" : "Checking status";
+      timeLabel = t ? "Обновление..." : "Updating...";
+    } else if (presence === "error") {
+      pillClass = "ptr-pill-error";
+      pillLabel = t ? "Ошибка" : "Error";
+      timeLabel = "";
+    } else if (presence === "online") {
+      pillClass = "ptr-pill-online";
+      pillLabel = t ? "В сети" : "Online";
+      timeLabel = onlineSince
+        ? formatOnlineSpan(onlineSince, language, now)
+        : "";
+    }
+
+    const toggleDetails = () => {
+      setOpenHistory((prev) => {
+        const nextOpen = !prev[player.steamid];
+        if (!nextOpen && editingPlayerId === player.steamid) {
+          setEditingPlayerId(null);
+        }
+        return { ...prev, [player.steamid]: nextOpen };
+      });
     };
 
-    return statuses[state]?.[language] ?? (t ? "НЕИЗВЕСТНО" : "UNKNOWN");
-  }
+    return (
+      <div
+        key={player.steamid}
+        className={`ptr-row ${detailsOpen ? "ptr-row-open" : ""}`}
+      >
+        <div className="ptr-row-main">
+          {player.avatarfull ? (
+            <img
+              className="ptr-avatar"
+              src={player.avatarfull}
+              alt={`Steam avatar: ${player.personaname}`}
+              loading="lazy"
+            />
+          ) : (
+            <div className="ptr-avatar ptr-avatar-empty" aria-hidden="true">
+              <Icon name="user" size={18} />
+            </div>
+          )}
+
+          <div className="ptr-identity">
+            <div className="ptr-name-line">
+              <strong className="ptr-name">{player.personaname}</strong>
+              {previousName && !player.loading && (
+                <span
+                  className="ptr-was"
+                  title={
+                    t
+                      ? `Прежний ник: ${previousName}`
+                      : `Previous nickname: ${previousName}`
+                  }
+                >
+                  {t ? "был" : "was"} {previousName}
+                </span>
+              )}
+            </div>
+
+            {player.error ? (
+              <span className="ptr-subline ptr-error">{player.error}</span>
+            ) : player.gameextrainfo ? (
+              <span className="ptr-subline ptr-playing">
+                {t ? "Играет: " : "Playing: "}
+                {player.gameextrainfo}
+              </span>
+            ) : meta?.note ? (
+              <span className="ptr-subline ptr-note-preview">
+                <Icon name="note" size={11} />
+                <span>{meta.note}</span>
+              </span>
+            ) : meta?.group ? (
+              <span className="ptr-subline ptr-group-preview">
+                {meta.group}
+              </span>
+            ) : null}
+          </div>
+
+          <div className="ptr-status-block">
+            <span className={`ptr-pill ${pillClass}`}>
+              <span className="ptr-pill-dot" aria-hidden="true" />
+              {pillLabel}
+            </span>
+            {timeLabel && (
+              <span className="ptr-status-time num">{timeLabel}</span>
+            )}
+          </div>
+
+          <div className="ptr-row-actions">
+            <button
+              type="button"
+              className={`ptr-icon-btn ${editing ? "ptr-icon-active" : ""}`}
+              onClick={() => {
+                if (editing) {
+                  setEditingPlayerId(null);
+                } else {
+                  startEditingPlayer(player);
+                  setOpenHistory((prev) => ({
+                    ...prev,
+                    [player.steamid]: true,
+                  }));
+                }
+              }}
+              title={t ? "Заметка и группа" : "Note and group"}
+              aria-label={
+                t
+                  ? `Заметка и группа: ${player.personaname}`
+                  : `Note and group: ${player.personaname}`
+              }
+              aria-pressed={editing}
+            >
+              <Icon name="note" size={15} />
+            </button>
+            <button
+              type="button"
+              className="ptr-icon-btn ptr-icon-danger"
+              onClick={() => removePlayer(player.steamid)}
+              title={t ? "Удалить" : "Remove"}
+              aria-label={
+                t
+                  ? `Удалить ${player.personaname}`
+                  : `Remove ${player.personaname}`
+              }
+            >
+              <Icon name="trash" size={15} />
+            </button>
+            <button
+              type="button"
+              className={`ptr-chevron-btn ${detailsOpen ? "open" : ""}`}
+              onClick={toggleDetails}
+              title={t ? "Подробнее" : "Details"}
+              aria-label={
+                t
+                  ? `Подробнее об игроке ${player.personaname}`
+                  : `Details for ${player.personaname}`
+              }
+              aria-expanded={detailsOpen}
+            >
+              <Icon name="chevronDown" size={16} />
+            </button>
+          </div>
+        </div>
+
+        {detailsOpen && (
+          <div className="ptr-details">
+            <div className="ptr-details-grid">
+              <div className="ptr-detail">
+                <span>{t ? "Последний заход в игру" : "Last joined"}</span>
+                <strong>{joinAt ? formatDateTime(joinAt) : "—"}</strong>
+                {joinAt && (
+                  <em>{formatRelativeTime(joinAt, language, now)}</em>
+                )}
+              </div>
+
+              <div className="ptr-detail">
+                <span>
+                  {presence === "online"
+                    ? t
+                      ? "В сети с"
+                      : "Online since"
+                    : t
+                      ? "Последний выход"
+                      : "Last left"}
+                </span>
+                <strong>
+                  {(presence === "online" ? onlineSince : leaveAt)
+                    ? formatDateTime(
+                        (presence === "online"
+                          ? onlineSince
+                          : leaveAt) as number
+                      )
+                    : "—"}
+                </strong>
+                {(presence === "online" ? onlineSince : leaveAt) && (
+                  <em>
+                    {formatRelativeTime(
+                      (presence === "online"
+                        ? onlineSince
+                        : leaveAt) as number,
+                      language,
+                      now
+                    )}
+                  </em>
+                )}
+              </div>
+
+              <div className="ptr-detail">
+                <span>{t ? "Всего в сети" : "Total online"}</span>
+                <strong>{formatDuration(totalOnline / 1000, language)}</strong>
+              </div>
+
+              <div className="ptr-detail">
+                <span>{t ? "Сессий" : "Sessions"}</span>
+                <strong className="num">{sessions.length}</strong>
+              </div>
+
+              <div className="ptr-detail ptr-detail-wide">
+                <span>SteamID</span>
+                <strong className="num">{player.steamid}</strong>
+              </div>
+
+              <div className="ptr-detail ptr-detail-wide">
+                <span>{t ? "Прежние ники" : "Previous names"}</span>
+                <strong>
+                  {previousNames.length > 0
+                    ? [...previousNames].reverse().join(", ")
+                    : "—"}
+                </strong>
+              </div>
+            </div>
+
+            {meta?.note && !editing && (
+              <div className="ptr-detail-note">
+                <Icon name="note" size={13} />
+                <span>{meta.note}</span>
+              </div>
+            )}
+
+            {editing && (
+              <div className="ptr-editor">
+                <input
+                  className="tool-input"
+                  list="ptr-group-options"
+                  value={draftGroup}
+                  onChange={(e) => setDraftGroup(e.target.value)}
+                  placeholder={
+                    t
+                      ? "Группа или клан (необязательно)"
+                      : "Group or clan (optional)"
+                  }
+                  aria-label={t ? "Группа игрока" : "Player group"}
+                  maxLength={40}
+                />
+                <textarea
+                  className="tool-input"
+                  rows={2}
+                  value={draftNote}
+                  onChange={(e) => setDraftNote(e.target.value)}
+                  placeholder={
+                    t
+                      ? "Заметка: где живёт, когда играет, чем опасен..."
+                      : "Note: base location, play time, threat level..."
+                  }
+                  aria-label={t ? "Заметка об игроке" : "Player note"}
+                  maxLength={300}
+                />
+                <div className="ptr-editor-actions">
+                  <button
+                    type="button"
+                    className="primary-button small-button"
+                    onClick={() => savePlayerMeta(player.steamid)}
+                  >
+                    <Icon name="check" size={14} />
+                    {t ? "Сохранить" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-button small-button"
+                    onClick={() => setEditingPlayerId(null)}
+                  >
+                    {t ? "Отмена" : "Cancel"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {sessions.length > 0 && (
+              <ul className="ptr-session-list">
+                {sessions
+                  .slice(-5)
+                  .reverse()
+                  .map((session, index) => (
+                    <li key={`${session.start}-${index}`}>
+                      <span className="num">
+                        {formatDateTime(session.start)} —{" "}
+                        {formatDateTime(session.end)}
+                      </span>
+                      <strong className="num">
+                        {formatDuration(
+                          Math.max(1, (session.end - session.start) / 1000),
+                          language
+                        )}
+                      </strong>
+                    </li>
+                  ))}
+              </ul>
+            )}
+
+            <p className="ptr-details-hint">
+              {t
+                ? "История заходов и ников копится, пока приложение открыто и периодически обновляет игрока."
+                : "Join and nickname history accumulates while the app is open and refreshing the player."}
+            </p>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   if (authLoading) {
     return (
@@ -1052,86 +1624,234 @@ function App() {
         )}
 
         {accessReady && tab === "players" && (
-          <section className="page" aria-labelledby="players-title">
-            <div className="page-heading">
-              <div>
-                <div className="eyebrow">PLAYER MONITORING</div>
+          <section className="page players-page" aria-labelledby="players-title">
+            <div className="ptr-header">
+              <div className="ptr-header-text">
                 <h1 id="players-title">
-                  {t ? "Отслеживание игроков" : "Player Tracker"}
+                  {t ? "Трекер игроков" : "Player Tracker"}
                 </h1>
                 <p>
                   {t
-                    ? "Следи за игровым статусом Steam-игроков."
-                    : "Monitor Steam players and their online status."}
+                    ? "Статус, последний заход в игру и история ников игроков."
+                    : "Status, last game join and nickname history of players."}
                 </p>
               </div>
 
-              <div className="heading-icon" aria-hidden="true">
-                <Icon name="users" size={26} />
-              </div>
-            </div>
-
-            <div className="panel search-panel">
-              <label className="field-label" htmlFor="player-search">
-                {t ? "ПОИСК ИГРОКА" : "SEARCH PLAYER"}
-              </label>
-
-              <div className="search-row">
-                <div className="search-input-wrap">
-                  <Icon name="search" size={17} className="search-icon" />
-                  <input
-                    id="player-search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") addPlayer();
-                    }}
-                    placeholder={
-                      t
-                        ? "Введи Steam ID или ссылку на профиль..."
-                        : "Enter Steam ID or profile URL..."
-                    }
-                  />
-                </div>
+              <div className="ptr-header-actions">
+                <button
+                  type="button"
+                  className={`ptr-btn ptr-btn-secondary ${
+                    groupPanelOpen ? "ptr-btn-open" : ""
+                  }`}
+                  onClick={() => {
+                    setGroupPanelOpen((open) => !open);
+                    setAddPanelOpen(false);
+                  }}
+                  aria-expanded={groupPanelOpen}
+                >
+                  <Icon name="folderPlus" size={15} />
+                  {t ? "Новая группа" : "New group"}
+                </button>
 
                 <button
                   type="button"
-                  className="primary-button"
-                  onClick={addPlayer}
-                  disabled={searching}
+                  className={`ptr-btn ptr-btn-primary ${
+                    addPanelOpen ? "ptr-btn-open" : ""
+                  }`}
+                  onClick={() => {
+                    setAddPanelOpen((open) => !open);
+                    setGroupPanelOpen(false);
+                    setMessage("");
+                  }}
+                  aria-expanded={addPanelOpen}
                 >
-                  <Icon name="plus" size={16} />
-                  {t ? "Добавить" : "Add player"}
+                  <Icon name="userPlus" size={15} />
+                  {t ? "Добавить игрока" : "Add player"}
                 </button>
               </div>
+            </div>
 
-              <div className="helper-text">
-                {t
-                  ? "Поддерживается Steam ID64 и ссылка на профиль Steam."
-                  : "Steam ID64 and Steam profile URLs are supported."}
-              </div>
+            {addPanelOpen && (
+              <div className="panel ptr-form-panel">
+                <label className="field-label" htmlFor="player-search">
+                  {t ? "STEAM ID ИЛИ ССЫЛКА НА ПРОФИЛЬ" : "STEAM ID OR PROFILE URL"}
+                </label>
 
-              {message && (
-                <div className="notice notice-inline" role="status">
-                  <Icon name="info" size={16} className="notice-icon" />
-                  <span>{message}</span>
+                <div className="search-row">
+                  <div className="search-input-wrap">
+                    <Icon name="search" size={17} className="search-icon" />
+                    <input
+                      id="player-search"
+                      value={search}
+                      autoFocus
+                      onChange={(e) => {
+                        setSearch(e.target.value);
+                        if (message) setMessage("");
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") addPlayer();
+                      }}
+                      placeholder={
+                        t
+                          ? "Введи Steam ID64 или ссылку на профиль..."
+                          : "Enter Steam ID64 or profile URL..."
+                      }
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={addPlayer}
+                    disabled={searching}
+                  >
+                    <Icon name="plus" size={16} />
+                    {t ? "Добавить" : "Add player"}
+                  </button>
                 </div>
-              )}
-            </div>
 
-            <div className="section-heading">
-              <div>
-                <h2>{t ? "Закреплённые игроки" : "Pinned players"}</h2>
-                <span>
-                  {players.length} {t ? "игроков" : "players"}
-                </span>
+                <div className="helper-text">
+                  {t
+                    ? "Поддерживается Steam ID64 и ссылка на профиль Steam. Игроки автоматически обновляются каждые 30 секунд."
+                    : "Steam ID64 and Steam profile URLs are supported. Players refresh automatically every 30 seconds."}
+                </div>
+
+                {message && (
+                  <div className="notice notice-inline" role="status">
+                    <Icon name="info" size={16} className="notice-icon" />
+                    <span>{message}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {groupPanelOpen && (
+              <div className="panel ptr-form-panel">
+                <label className="field-label" htmlFor="group-name">
+                  {t ? "НАЗВАНИЕ НОВОЙ ГРУППЫ" : "NEW GROUP NAME"}
+                </label>
+
+                <div className="search-row">
+                  <div className="search-input-wrap">
+                    <Icon name="folderPlus" size={17} className="search-icon" />
+                    <input
+                      id="group-name"
+                      value={draftNewGroup}
+                      autoFocus
+                      onChange={(e) => setDraftNewGroup(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") addCustomGroup();
+                      }}
+                      placeholder={
+                        t ? "Например, клан или команда..." : "For example, clan or team..."
+                      }
+                      maxLength={40}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={addCustomGroup}
+                    disabled={!draftNewGroup.trim()}
+                  >
+                    <Icon name="plus" size={16} />
+                    {t ? "Создать" : "Create"}
+                  </button>
+                </div>
+
+                <div className="helper-text">
+                  {t
+                    ? "Группа появится в списке ниже. Назначить игрока в группу можно через заметку в его карточке."
+                    : "The group appears in the list below. Assign a player to a group via the note editor in their card."}
+                </div>
+              </div>
+            )}
+
+            <div className="ptr-toolbar">
+              <div
+                className="ptr-tabs"
+                role="tablist"
+                aria-label={t ? "Фильтр игроков" : "Player filter"}
+              >
+                {[
+                  {
+                    id: "all" as const,
+                    label: t ? "Все" : "All",
+                    count: players.length,
+                    tone: "",
+                  },
+                  {
+                    id: "online" as const,
+                    label: t ? "В сети" : "Online",
+                    count: presenceCounts.online,
+                    tone: "online",
+                  },
+                  {
+                    id: "offline" as const,
+                    label: t ? "Не в сети" : "Offline",
+                    count: presenceCounts.offline,
+                    tone: "offline",
+                  },
+                ].map((filterTab) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={filterTab.id}
+                    aria-selected={playersFilter === filterTab.id}
+                    className={`ptr-tab ${
+                      playersFilter === filterTab.id ? "active" : ""
+                    }`}
+                    onClick={() => setPlayersFilter(filterTab.id)}
+                  >
+                    {filterTab.tone && (
+                      <span
+                        className={`ptr-tab-dot ptr-tab-dot-${filterTab.tone}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>{filterTab.label}</span>
+                    <span className="ptr-tab-count num">{filterTab.count}</span>
+                  </button>
+                ))}
               </div>
 
-              <span className="live-label">
-                <span className="status-dot" aria-hidden="true" />
-                {t ? "МОНИТОРИНГ" : "MONITORING"}
-              </span>
+              <label className="ptr-sort">
+                <Icon name="sort" size={14} />
+                <span className="ptr-sort-label">
+                  {t ? "Сортировка" : "Sorting"}
+                </span>
+                <select
+                  value={playersSort}
+                  onChange={(e) =>
+                    setPlayersSort(
+                      e.target.value as "status" | "recent" | "name"
+                    )
+                  }
+                >
+                  <option value="status">
+                    {t ? "Сначала в сети" : "Online first"}
+                  </option>
+                  <option value="recent">
+                    {t ? "Недавно активны" : "Recently active"}
+                  </option>
+                  <option value="name">
+                    {t ? "По имени" : "By name"}
+                  </option>
+                </select>
+                <Icon
+                  name="chevronDown"
+                  size={13}
+                  className="ptr-sort-chevron"
+                />
+              </label>
             </div>
+
+            <datalist id="ptr-group-options">
+              {allGroupNames.map((groupName) => (
+                <option key={groupName} value={groupName} />
+              ))}
+            </datalist>
 
             {players.length === 0 ? (
               <div className="empty-state">
@@ -1141,283 +1861,114 @@ function App() {
                 <h3>{t ? "Пока нет игроков" : "No players yet"}</h3>
                 <p>
                   {t
-                    ? "Найди игрока и добавь его в закреплённые."
-                    : "Search for a player and add them to your pinned list."}
+                    ? "Нажми «Добавить игрока» и вставь SteamID64 или ссылку на профиль."
+                    : "Click “Add player” and paste a SteamID64 or profile URL."}
                 </p>
               </div>
+            ) : visiblePlayers.length === 0 ? (
+              <div className="ptr-empty-filter">
+                <Icon name="users" size={20} />
+                <span>
+                  {t
+                    ? "В этой категории пока нет игроков."
+                    : "No players in this category yet."}
+                </span>
+                <button
+                  type="button"
+                  className="ghost-button small-button"
+                  onClick={() => setPlayersFilter("all")}
+                >
+                  {t ? "Показать всех" : "Show all"}
+                </button>
+              </div>
             ) : (
-              <div className="player-list">
-                {players.map((player) => {
-                  const meta = playerMeta[player.steamid];
-                  const editing = editingPlayerId === player.steamid;
-                  const historyShown = !!openHistory[player.steamid];
-                  const sessions = playerSessions(meta);
-                  const totalOnline = sessions.reduce(
-                    (sum, session) => sum + (session.end - session.start),
-                    0
-                  );
-
-                  return (
-                  <div
-                    className={`player-card ${
-                      editing || historyShown ? "player-card-expanded" : ""
-                    }`}
-                    key={player.steamid}
-                  >
-                    {player.avatarfull ? (
-                      <img
-                        className="player-avatar"
-                        src={player.avatarfull}
-                        alt={`Steam avatar: ${player.personaname}`}
-                      />
-                    ) : (
-                      <div
-                        className="player-avatar player-avatar-empty"
-                        aria-hidden="true"
-                      >
-                        <Icon name="user" size={19} />
-                      </div>
-                    )}
-
-                    <div className="player-info">
-                      <strong>{player.personaname}</strong>
-                      <span className="num">{player.steamid}</span>
-
-                      {player.gameextrainfo && (
-                        <span className="player-game">
-                          {t ? "Играет: " : "Playing: "}
-                          {player.gameextrainfo}
-                        </span>
-                      )}
-
-                      {player.error && (
-                        <span className="player-error">{player.error}</span>
-                      )}
-
-                      {player.loading && (
-                        <span>{t ? "Обновление..." : "Updating..."}</span>
-                      )}
-
-                      {meta?.group && (
-                        <span className="player-meta-chips">
-                          <span className="player-group-chip">
-                            {t ? "Группа: " : "Group: "}
-                            {meta.group}
-                          </span>
-                        </span>
-                      )}
-
-                      {meta?.note && (
-                        <span className="player-note">{meta.note}</span>
-                      )}
-
-                      {meta?.previousNames &&
-                        meta.previousNames.length > 0 && (
-                          <span className="player-prev-names">
-                            {t ? "Ранее: " : "Previously: "}
-                            {meta.previousNames.join(", ")}
-                          </span>
-                        )}
-
-                      {editing && (
-                        <div className="player-meta-editor">
-                          <input
-                            className="tool-input"
-                            value={draftGroup}
-                            onChange={(e) => setDraftGroup(e.target.value)}
-                            placeholder={
-                              t
-                                ? "Группа или клан (необязательно)"
-                                : "Group or clan (optional)"
-                            }
-                            aria-label={
-                              t ? "Группа игрока" : "Player group"
-                            }
-                            maxLength={40}
-                          />
-                          <textarea
-                            className="tool-input"
-                            rows={2}
-                            value={draftNote}
-                            onChange={(e) => setDraftNote(e.target.value)}
-                            placeholder={
-                              t
-                                ? "Заметка: где живёт, когда играет, чем опасен..."
-                                : "Note: base location, play time, threat level..."
-                            }
-                            aria-label={t ? "Заметка об игроке" : "Player note"}
-                            maxLength={300}
-                          />
-                          <div className="player-meta-editor-actions">
-                            <button
-                              type="button"
-                              className="primary-button small-button"
-                              onClick={() => savePlayerMeta(player.steamid)}
-                            >
-                              <Icon name="check" size={14} />
-                              {t ? "Сохранить" : "Save"}
-                            </button>
-                            <button
-                              type="button"
-                              className="ghost-button"
-                              onClick={() => setEditingPlayerId(null)}
-                            >
-                              {t ? "Отмена" : "Cancel"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {historyShown && (
-                        <div className="player-history-panel">
-                          <div className="player-history-row">
-                            <span>{t ? "Последняя активность" : "Last seen"}</span>
-                            <strong>
-                              {meta?.lastSeen
-                                ? formatDateTime(meta.lastSeen)
-                                : "—"}
-                            </strong>
-                          </div>
-                          <div className="player-history-row">
-                            <span>{t ? "Всего в сети" : "Total online"}</span>
-                            <strong>
-                              {formatDuration(totalOnline / 1000, language)}
-                            </strong>
-                          </div>
-                          <div className="player-history-row">
-                            <span>{t ? "Сессий" : "Sessions"}</span>
-                            <strong className="num">{sessions.length}</strong>
-                          </div>
-
-                          {sessions.length > 0 && (
-                            <ul className="player-session-list">
-                              {sessions
-                                .slice(-5)
-                                .reverse()
-                                .map((session, index) => (
-                                  <li key={`${session.start}-${index}`}>
-                                    <span>
-                                      {formatDateTime(session.start)} —{" "}
-                                      {formatDateTime(session.end)}
-                                    </span>
-                                    <strong>
-                                      {formatDuration(
-                                        Math.max(
-                                          1,
-                                          (session.end - session.start) / 1000
-                                        ),
-                                        language
-                                      )}
-                                    </strong>
-                                  </li>
-                                ))}
-                            </ul>
-                          )}
-
-                          {meta?.previousNames &&
-                            meta.previousNames.length > 0 && (
-                              <div className="player-history-row">
-                                <span>{t ? "Прежние ники" : "Previous names"}</span>
-                                <strong>{meta.previousNames.join(", ")}</strong>
-                              </div>
-                            )}
-
-                          <p className="player-history-hint">
-                            {t
-                              ? "История копится, пока приложение открыто и периодически обновляет игрока."
-                              : "History accumulates while the app is open and refreshing the player."}
-                          </p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="player-meta-actions">
-                      <button
-                        type="button"
-                        className={`icon-action ${editing ? "icon-action-active" : ""}`}
-                        onClick={() =>
-                          editing
-                            ? setEditingPlayerId(null)
-                            : startEditingPlayer(player)
-                        }
-                        title={
-                          t ? "Заметка и группа" : "Note and group"
-                        }
-                        aria-label={
-                          t
-                            ? `Заметка и группа: ${player.personaname}`
-                            : `Note and group: ${player.personaname}`
-                        }
-                        aria-pressed={editing}
-                      >
-                        <Icon name="note" size={15} />
-                      </button>
-                      <button
-                        type="button"
-                        className={`icon-action ${historyShown ? "icon-action-active" : ""}`}
-                        onClick={() =>
-                          setOpenHistory((prev) => ({
-                            ...prev,
-                            [player.steamid]: !prev[player.steamid],
-                          }))
-                        }
-                        title={
-                          t ? "История игрока" : "Player history"
-                        }
-                        aria-label={
-                          t
-                            ? `История игрока: ${player.personaname}`
-                            : `Player history: ${player.personaname}`
-                        }
-                        aria-expanded={historyShown}
-                      >
-                        <Icon name="history" size={15} />
-                      </button>
-                    </div>
-
-                    <div
-                      className={
-                        player.personastate === 0 && !player.loading
-                          ? "offline-status"
-                          : "online-status"
-                      }
-                    >
-                      <span
-                        className={
-                          player.personastate === 0 && !player.loading
-                            ? "status-dot offline-dot"
-                            : "status-dot"
-                        }
-                        aria-hidden="true"
-                      />
-
-                      {player.loading
-                        ? t
-                          ? "ЗАГРУЗКА"
-                          : "LOADING"
-                        : player.error
-                          ? t
-                            ? "ОШИБКА"
-                            : "ERROR"
-                          : getStatus(player.personastate)}
-                    </div>
-
+              <div className="ptr-groups">
+                {ungroupedPlayers.length > 0 && (
+                  <div className="ptr-group-section">
                     <button
                       type="button"
-                      className="remove-button"
-                      onClick={() => removePlayer(player.steamid)}
-                      title={t ? "Удалить" : "Remove"}
-                      aria-label={
-                        t
-                          ? `Удалить ${player.personaname}`
-                          : `Remove ${player.personaname}`
-                      }
+                      className="ptr-group-header"
+                      onClick={() => toggleGroupSection("__none__")}
+                      aria-expanded={!collapsedGroups.__none__}
                     >
-                      <Icon name="close" size={18} />
+                      <Icon
+                        name="chevronDown"
+                        size={14}
+                        className={`ptr-group-chevron ${
+                          collapsedGroups.__none__ ? "collapsed" : ""
+                        }`}
+                      />
+                      <span className="ptr-group-title">
+                        {t ? "Без группы" : "Ungrouped"}
+                      </span>
+                      <span className="ptr-group-count num">
+                        <Icon name="user" size={11} />
+                        {ungroupedPlayers.length}
+                      </span>
                     </button>
+
+                    {!collapsedGroups.__none__ && (
+                      <div className="ptr-group-body">
+                        {ungroupedPlayers.map(renderPlayerRow)}
+                      </div>
+                    )}
                   </div>
-                  );
-                })}
+                )}
+
+                {allGroupNames.length > 0 && (
+                  <div className="ptr-group-section">
+                    <button
+                      type="button"
+                      className="ptr-group-header"
+                      onClick={() => toggleGroupSection("__groups__")}
+                      aria-expanded={!collapsedGroups.__groups__}
+                    >
+                      <Icon
+                        name="chevronDown"
+                        size={14}
+                        className={`ptr-group-chevron ${
+                          collapsedGroups.__groups__ ? "collapsed" : ""
+                        }`}
+                      />
+                      <span className="ptr-group-title">
+                        {t ? "Группы" : "Groups"}
+                      </span>
+                      <span className="ptr-group-count num">
+                        <Icon name="user" size={11} />
+                        {groupedPlayers.length}
+                      </span>
+                    </button>
+
+                    {!collapsedGroups.__groups__ && (
+                      <div className="ptr-group-body">
+                        {allGroupNames.map((groupName) => {
+                          const groupPlayers = groupedPlayers.filter(
+                            (player) =>
+                              playerMeta[player.steamid]?.group?.trim() ===
+                              groupName
+                          );
+
+                          return (
+                            <div className="ptr-subgroup" key={groupName}>
+                              <div className="ptr-subgroup-title">
+                                <span>{groupName}</span>
+                                <em className="num">{groupPlayers.length}</em>
+                              </div>
+
+                              {groupPlayers.length > 0 ? (
+                                groupPlayers.map(renderPlayerRow)
+                              ) : (
+                                <div className="ptr-group-empty">
+                                  {t ? "Нет игроков" : "No players"}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1425,8 +1976,8 @@ function App() {
               <Icon name="info" size={16} className="notice-icon" />
               <span>
                 {t
-                  ? "Данные загружаются через защищённый сервер RUST TRACK. Обновление каждые 30 секунд. Заметки, группы, история ников и сессии хранятся локально на этом ПК."
-                  : "Data is loaded through the secure RUST TRACK server. Refresh every 30 seconds. Notes, groups, name history and sessions are stored locally on this PC."}
+                  ? "Данные загружаются через защищённый сервер RUST TRACK. Обновление каждые 30 секунд. Последний заход, история ников, заметки, группы и сессии хранятся локально на этом ПК."
+                  : "Data is loaded through the secure RUST TRACK server. Refresh every 30 seconds. Last join, nickname history, notes, groups and sessions are stored locally on this PC."}
               </span>
             </div>
           </section>

@@ -20,6 +20,8 @@ type SteamPlayer = {
   profileurl: string;
   personastate: number;
   gameextrainfo?: string;
+  lastlogon?: number;
+  lastlogoff?: number;
 };
 
 type RawSteamPlayer = {
@@ -29,6 +31,8 @@ type RawSteamPlayer = {
   profileurl?: unknown;
   personastate?: unknown;
   gameextrainfo?: unknown;
+  lastlogon?: unknown;
+  lastlogoff?: unknown;
 };
 
 type SteamApiResponse = {
@@ -75,6 +79,14 @@ function normalizePlayer(raw: RawSteamPlayer): SteamPlayer | null {
     raw.gameextrainfo.length > 0
   ) {
     player.gameextrainfo = raw.gameextrainfo;
+  }
+
+  if (typeof raw.lastlogon === "number" && raw.lastlogon > 0) {
+    player.lastlogon = raw.lastlogon;
+  }
+
+  if (typeof raw.lastlogoff === "number" && raw.lastlogoff > 0) {
+    player.lastlogoff = raw.lastlogoff;
   }
 
   return player;
